@@ -41,6 +41,7 @@ ifeq ($(GGML_CUDA),1)
 	BUILD_FLAGS += -tags cuda
 	CMAKE_FLAGS += -DGGML_CUDA=ON
 	BUILD_JOBS = -j2
+	CUDA_LIBS = $(shell grep -E '^CUDA_(cublas|cublasLt|cudart|cuda_driver)_LIBRARY:FILEPATH=/' ${BUILD_DIR}/CMakeCache.txt 2>/dev/null | cut -d= -f2)
 	DOCKER_FILE = etc/Dockerfile.cuda
 	DOCKER_SUFFIX = -cuda
 	ifeq ($(ARCH),arm64)
@@ -86,8 +87,8 @@ gowhisper-client:
 # Generate the pkg-config files
 generate: mkdir go-tidy libwhisper
 	@echo "Generating pkg-config"
-	@mkdir -p ${BUILD_DIR}/lib/pkgconfig
-	@PKG_CONFIG_PATH=$(shell realpath ${PREFIX})/lib/pkgconfig PREFIX="$(shell realpath ${PREFIX})" go generate ./sys/whisper
+	@mkdir -p ${PREFIX}/lib/pkgconfig
+	@PKG_CONFIG_PATH=$(shell realpath ${PREFIX})/lib/pkgconfig PREFIX="$(shell realpath ${PREFIX})" CUDA_LIBS="$(CUDA_LIBS)" go generate ./sys/whisper
 
 # make libwhisper and install at ${PREFIX}
 libwhisper: mkdir submodule cmake-dep 
