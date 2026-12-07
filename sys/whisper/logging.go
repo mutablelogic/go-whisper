@@ -8,7 +8,7 @@ import (
 // CGO
 
 /*
-#cgo pkg-config: libwhisper
+#cgo pkg-config: whisper
 #include <whisper.h>
 #include <stdlib.h>
 

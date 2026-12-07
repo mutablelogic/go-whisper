@@ -32,13 +32,16 @@ However, in order to build from source, there are additional dependencies that n
 | Vulkan SDK | `brew install vulkan-sdk` | `sudo apt install libvulkan-dev libplacebo-dev libshaderc-dev glslang-tools glslc` | `sudo dnf install vulkan-loader-devel libplacebo-devel libshaderc-devel glslang glslc` |
 | Audio/Video codecs (optional) | `brew install lame opus libvorbis libvpx x264 x265 dav1d` | `sudo apt install libmp3lame-dev libopus-dev libvorbis-dev libvpx-dev libx264-dev libx265-dev libdav1d-dev libnuma-dev` | `sudo dnf install lame-devel opus-devel libvorbis-devel libvpx-devel x264-devel x265-devel dav1d-devel numactl-devel` |
 
+ggml and whisper.cpp are built by the [docker-cudaml](https://github.com/mutablelogic/docker-cudaml) submodule, at the versions it pins, as shared libraries in `build/install`. GPU backends are detected: CUDA if `nvcc` is found, Vulkan if `glslc` and the Vulkan headers are, Metal on macOS. On Linux, each backend is a plugin, loaded at runtime if the host supports it.
+
 The following `Makefile` targets can be used:
 
-- `make` - Build the server binary with Metal support (macOS)
-- `GGML_CUDA=1 make` - Build the server binary with CUDA support (amd64 and arm64/Jetson)
-- `GGML_VULKAN=1 make` - Build the server binary with Vulkan support
+- `make` - Build the libraries, FFmpeg and the server binary
+- `make libwhisper` - Build only ggml and whisper.cpp
+- `GGML_CUDA=OFF make` or `GGML_VULKAN=OFF make` - Leave a detected backend out
+- `make test` - Build the libraries if needed, and run the tests
 
-The resulting `gowhisper` binary is placed in the `build` directory.
+The resulting `gowhisper` binary is placed in the `build` directory, and finds the libraries in `build/install`. Run `make clean` after changing backends.
 
 ## Client-Only Build
 

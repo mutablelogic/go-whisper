@@ -8,7 +8,7 @@ import (
 // CGO
 
 /*
-#cgo pkg-config: libwhisper
+#cgo pkg-config: whisper
 #include <whisper.h>
 #include <stdlib.h>
 */
@@ -33,6 +33,7 @@ const (
 
 // Create a new context with path to model and context parameters. Returns nil on error.
 func Whisper_init_from_file_with_params(path string, params ContextParams) *Context {
+	LoadBackends()
 	cPath := C.CString(path)
 	defer C.free(unsafe.Pointer(cPath))
 
@@ -44,6 +45,7 @@ func Whisper_init_from_buffer_with_params(data []byte, params ContextParams) *Co
 	if len(data) == 0 {
 		return nil
 	}
+	LoadBackends()
 	return (*Context)(C.whisper_init_from_buffer_with_params(unsafe.Pointer(&data[0]), C.size_t(len(data)), (C.struct_whisper_context_params)(params)))
 }
 

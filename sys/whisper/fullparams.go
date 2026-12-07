@@ -10,7 +10,7 @@ import (
 // CGO
 
 /*
-#cgo pkg-config: libwhisper
+#cgo pkg-config: whisper
 #include <whisper.h>
 #include <stdio.h>
 #include <stdbool.h>
