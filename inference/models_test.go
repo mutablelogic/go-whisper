@@ -9,6 +9,7 @@ import (
 	// Packages
 	client "github.com/mutablelogic/go-client"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
+	gowhisper "github.com/mutablelogic/go-whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	test "github.com/mutablelogic/go-whisper/test"
@@ -163,4 +164,36 @@ func newModels(t *testing.T, dir string, ids ...string) (*test.Engine, *inferenc
 	}
 	t.Cleanup(func() { manager.Close() })
 	return engine, manager, hub
+}
+
+func Test_Models_004(t *testing.T) {
+	// A model which a task is using isn't deleted
+	assert := assert.New(t)
+	engine, manager, _ := newModels(t, t.TempDir(), "one")
+	ctx := context.Background()
+	_, err := manager.PullModel(ctx, "one", time.Hour, nil)
+	assert.NoError(err)
+
+	using, release, done := make(chan struct{}), make(chan struct{}), make(chan error)
+	go func() {
+		done <- manager.WithModel(ctx, "one", func(gowhisper.Instance) error {
+			close(using)
+			<-release
+			return nil
+		})
+	}()
+	<-using
+	_, err = manager.DeleteModel(ctx, "one")
+	assert.ErrorIs(err, httpresponse.ErrConflict)
+	if model, err := manager.GetModel(ctx, "one"); assert.NoError(err) {
+		assert.Equal("owner/repo/one", model.Path)
+		assert.True(model.Loaded)
+	}
+	assert.Zero(engine.Closes())
+
+	close(release)
+	assert.NoError(<-done)
+	_, err = manager.DeleteModel(ctx, "one")
+	assert.NoError(err)
+	assert.Equal(1, engine.Closes())
 }

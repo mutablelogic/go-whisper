@@ -149,8 +149,8 @@ func (m *Manager) ListModels(ctx context.Context, req schema.ModelListRequest) (
 	return result, nil
 }
 
-// DeleteModel unloads a model, after the tasks which use it finish, and
-// deletes it from the cache. Returns ErrNotFound when it isn't pulled.
+// DeleteModel unloads a model, and deletes it from the cache. Returns
+// ErrNotFound when it isn't pulled, and ErrConflict when a task is using it.
 func (m *Manager) DeleteModel(ctx context.Context, id string) (_ *schema.ModelWithStatus, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "inference.DeleteModel",
 		attribute.String("arg.id", id),
@@ -221,11 +221,15 @@ func (m *Manager) status(e entry) *schema.ModelWithStatus {
 	return result
 }
 
-// unload unloads a model, when it's loaded, after the tasks which use it
-// finish
+// unload unloads a model, when it's loaded. Returns ErrConflict when a task
+// is using it.
 func (m *Manager) unload(key string) error {
 	m.mu.Lock()
 	l, exists := m.loaded[key]
+	if exists && l.users > 0 {
+		m.mu.Unlock()
+		return httpresponse.ErrConflict.Withf("model %q is in use", key)
+	}
 	delete(m.loaded, key)
 	m.mu.Unlock()
 	if !exists {
