@@ -7,6 +7,8 @@ One image runs on any GPU: ggml's backend is picked at runtime, CUDA, else Vulka
 | `ghcr.io/mutablelogic/go-whisper:latest` | amd64, arm64: CUDA, Vulkan, CPU |
 | `ghcr.io/mutablelogic/go-whisper:latest-jetson` | Jetson Orin on JetPack 6: CUDA |
 
+`latest` is the newest release. Each version, prereleases included, is tagged by its version too, such as `0.1.0` and `0.1.0-jetson`.
+
 [docker/compose.yaml](../docker/compose.yaml) has a service for each, picked with a profile:
 `docker compose -f docker/compose.yaml --profile vulkan up -d`.
 
