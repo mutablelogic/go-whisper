@@ -10,6 +10,7 @@ import (
 	"uuid"
 
 	// Packages
+	kong "github.com/alecthomas/kong"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
 	servertest "github.com/mutablelogic/go-server/test"
@@ -42,11 +43,11 @@ func Test_Client_001(t *testing.T) {
 	assert.Contains(out.String(), "it failed")
 	out.Reset()
 
-	require.NoError(t, (&cmd.TaskListCmd{State: schema.StateRunning}).Run(ctx))
+	require.NoError(t, (&cmd.TaskListCmd{TaskListRequest: schema.TaskListRequest{State: schema.StateRunning}}).Run(ctx))
 	assert.Contains(out.String(), running.String())
 	assert.NotContains(out.String(), done.String())
 	out.Reset()
-	require.NoError(t, (&cmd.TaskListCmd{Kind: "translate"}).Run(ctx))
+	require.NoError(t, (&cmd.TaskListCmd{TaskListRequest: schema.TaskListRequest{Kind: "translate"}}).Run(ctx))
 	assert.Contains(out.String(), failed.String())
 	assert.NotContains(out.String(), done.String())
 	out.Reset()
@@ -111,4 +112,20 @@ func status(err error) int {
 		return response.Code
 	}
 	return 0
+}
+
+func Test_Client_002(t *testing.T) {
+	// The tasks command's flags are the request's, and a state is one of
+	// the states
+	var cli struct {
+		Tasks cmd.TaskListCmd `cmd:""`
+	}
+	parser, err := kong.New(&cli)
+	require.NoError(t, err)
+	_, err = parser.Parse([]string{"tasks", "--offset", "1", "--limit", "2", "--state", "running", "--kind", "transcribe"})
+	require.NoError(t, err)
+	limit := uint64(2)
+	assert.Equal(t, schema.TaskListRequest{Offset: 1, Limit: &limit, State: schema.StateRunning, Kind: "transcribe"}, cli.Tasks.TaskListRequest)
+	_, err = parser.Parse([]string{"tasks", "--state", "finished"})
+	assert.Error(t, err)
 }

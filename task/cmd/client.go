@@ -28,10 +28,7 @@ type ClientCommands struct {
 }
 
 type TaskListCmd struct {
-	Offset uint64       `name:"offset" help:"Tasks to skip."`
-	Limit  *uint64      `name:"limit" help:"Most tasks to return."`
-	State  schema.State `name:"state" enum:",queued,running,done,error,cancelled" default:"" help:"Only the tasks in this state: queued, running, done, error or cancelled."`
-	Kind   string       `name:"kind" help:"Only the tasks of this kind, such as transcribe."`
+	schema.TaskListRequest
 }
 
 type TaskGetCmd struct {
@@ -64,7 +61,7 @@ var stdout io.Writer = os.Stdout
 func (cmd *TaskListCmd) Run(ctx server.Cmd) error {
 	width, debug := ctx.IsTerm(), ctx.IsDebug()
 	return inferencecmd.WithClient(ctx, "task.TaskListCmd", func(ctx context.Context, client *httpclient.Client) error {
-		tasks, err := client.ListTasks(ctx, schema.TaskListRequest{Offset: cmd.Offset, Limit: cmd.Limit, State: cmd.State, Kind: cmd.Kind})
+		tasks, err := client.ListTasks(ctx, cmd.TaskListRequest)
 		if err != nil {
 			return err
 		} else if debug {
