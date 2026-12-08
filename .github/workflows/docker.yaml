@@ -32,7 +32,8 @@ jobs:
         with:
           fetch-depth: 0
       # The tag is checked as a Docker tag, with room for the longest
-      # suffix, "-jetson-arm64", within Docker's 128 characters
+      # suffix, "-jetson-arm64", within Docker's 128 characters. "latest"
+      # and its variants are kept for releases, so aren't versions
       - id: var
         env:
           TAG: ${{ inputs.tag }}
@@ -42,6 +43,9 @@ jobs:
           if ! printf '%s' "${V}" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,114}$'; then
             echo "Not a Docker tag: ${V}" >&2; exit 1
           fi
+          case "${V}" in
+            latest|latest-*) echo "Not a version: ${V}" >&2; exit 1 ;;
+          esac
           echo "version=${V}" >> "$GITHUB_OUTPUT"
 
   build:
@@ -93,10 +97,18 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Only a release which isn't a prerelease is tagged latest, not a
+      # prerelease, or a run by hand
       - name: Create manifests
         env:
           V: ${{ needs.var.outputs.version }}
+          LATEST: ${{ github.event_name == 'release' && !github.event.release.prerelease }}
         run: |
           I="${DOCKER_REGISTRY}/go-whisper"
-          docker buildx imagetools create -t "$I:$V" -t "$I:latest" "$I:$V-amd64" "$I:$V-arm64"
-          docker buildx imagetools create -t "$I:$V-jetson" -t "$I:latest-jetson" "$I:$V-jetson-arm64"
+          if [ "${LATEST}" = "true" ]; then
+            docker buildx imagetools create -t "$I:$V" -t "$I:latest" "$I:$V-amd64" "$I:$V-arm64"
+            docker buildx imagetools create -t "$I:$V-jetson" -t "$I:latest-jetson" "$I:$V-jetson-arm64"
+          else
+            docker buildx imagetools create -t "$I:$V" "$I:$V-amd64" "$I:$V-arm64"
+            docker buildx imagetools create -t "$I:$V-jetson" "$I:$V-jetson-arm64"
+          fi
