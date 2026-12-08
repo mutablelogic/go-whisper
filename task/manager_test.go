@@ -171,8 +171,9 @@ func Test_Manager_004(t *testing.T) {
 }
 
 func Test_Manager_005(t *testing.T) {
-	// A running task is cancelled when it's deleted, or the manager stops
-	// running, and then no more are added, and it doesn't run again
+	// A running task isn't deleted until it's cancelled, and is cancelled
+	// when the manager stops running, and then no more are added, and it
+	// doesn't run again. A queued task is deleted.
 	assert := assert.New(t)
 	store, err := file.New(t.TempDir())
 	if !assert.NoError(err) {
@@ -190,10 +191,25 @@ func Test_Manager_005(t *testing.T) {
 	}
 	running(t, manager, record.Id)
 	_, err = manager.Delete(context.Background(), record.Id)
+	assert.ErrorIs(err, httpresponse.ErrConflict)
+	_, err = manager.Cancel(context.Background(), record.Id)
+	assert.NoError(err)
+	_, err = manager.Delete(context.Background(), record.Id)
 	assert.NoError(err)
 	assert.Equal(1, first.Deletes())
 	_, err = manager.Get(context.Background(), record.Id)
 	assert.ErrorIs(err, httpresponse.ErrNotFound)
+
+	// A task queued elsewhere
+	queued, err := store.CreateTask(context.Background(), "transcribe", nil)
+	if assert.NoError(err) {
+		deleted, err := manager.Delete(context.Background(), queued.Id)
+		if assert.NoError(err) {
+			assert.Equal(schema.StateQueued, deleted.State)
+		}
+		_, err = manager.Get(context.Background(), queued.Id)
+		assert.ErrorIs(err, httpresponse.ErrNotFound)
+	}
 
 	second := test.NewTask("transcribe", nil, block)
 	record, err = manager.Add(context.Background(), second)

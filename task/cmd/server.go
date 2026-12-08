@@ -12,7 +12,9 @@ import (
 	// Packages
 	server "github.com/mutablelogic/go-server"
 	cmd "github.com/mutablelogic/go-server/pkg/cmd"
+	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
 	task "github.com/mutablelogic/go-whisper/task"
+	httphandler "github.com/mutablelogic/go-whisper/task/httphandler"
 	file "github.com/mutablelogic/go-whisper/task/store/file"
 	errgroup "golang.org/x/sync/errgroup"
 )
@@ -43,8 +45,8 @@ const tasksDir = "tasks"
 // when the server last stopped are set to an error. The manager runs until
 // the function returns, or the command's context is cancelled, when the
 // running tasks are cancelled, and waited for, so requests waiting for them
-// finish, rather than holding up the server's shutdown.
-// The server isn't used yet: it's for the tasks' HTTP API.
+// finish, rather than holding up the server's shutdown. The tasks' HTTP API
+// is registered with the server, when there is one.
 func (flags *Flags) WithTaskManager(ctx server.Cmd, runner *cmd.RunServer, fn func(server.Cmd, *task.Manager) error) error {
 	data, err := ctx.DataDir()
 	if err != nil {
@@ -57,6 +59,14 @@ func (flags *Flags) WithTaskManager(ctx server.Cmd, runner *cmd.RunServer, fn fu
 	manager, err := task.New(store, task.WithTracer(ctx.Tracer()), task.WithRetention(flags.Retention))
 	if err != nil {
 		return err
+	}
+
+	// The manager's HTTP API
+	if runner != nil {
+		runner.Register(func(router *httprouter.Router) error {
+			ctx.Logger().DebugContext(ctx.Context(), "registering task handlers")
+			return httphandler.RegisterHandlers(manager, router)
+		})
 	}
 
 	// Run the manager, and the function, until the function returns, or the

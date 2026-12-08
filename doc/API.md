@@ -31,6 +31,17 @@ curl --data-binary @samples/jfk.wav 'localhost:8081/api/transcribe?model=ggml-ti
 curl -F model=ggml-tiny.en -F audio=@samples/jfk.wav localhost:8081/api/translate
 ```
 
+## Tasks
+
+Transcriptions and translations run as tasks. A task's record has its `id`, `kind`, `request`, `state` (`queued`, `running`, `done`, `error` or `cancelled`), `progress`, times and `error`, but not its output. Finished tasks' records are deleted after `--task-retention`.
+
+| Request | Description |
+| --- | --- |
+| `GET /api/task` | List tasks, in the order they were queued. Query: `state`, `kind`, `offset`, `limit` |
+| `GET /api/task/{id}` | Get a task |
+| `POST /api/task/{id}/cancel` | Cancel a queued or running task. 409 when it's finished |
+| `DELETE /api/task/{id}` | Delete a finished task's record. It doesn't cancel the task: 409 when it's running |
+
 ## Errors
 
 An error is an error response, with its status as `code`:
