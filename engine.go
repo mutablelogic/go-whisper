@@ -18,6 +18,10 @@ type Engine interface {
 	// Name returns the engine's name
 	Name() string
 
+	// Catalog returns the models which the engine can run, and what each
+	// can do. A local engine's have the URL each is downloaded from.
+	Catalog(ctx context.Context) ([]schema.Model, error)
+
 	// Load a model into memory. It returns an
 	// error when the engine can't run the model.
 	Load(ctx context.Context, model *schema.Model) (Instance, error)

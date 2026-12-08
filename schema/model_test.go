@@ -21,6 +21,7 @@ func Test_Model_001(t *testing.T) {
 		Capabilities: []schema.Capability{
 			schema.CapabilityTranscribe, schema.CapabilityTranslate,
 		},
+		URL: "hf://ggerganov/whisper.cpp/ggml-base.en.bin",
 	}
 	data, err := json.Marshal(model)
 	assert.NoError(err)
@@ -30,7 +31,8 @@ func Test_Model_001(t *testing.T) {
 		"path": "ggml-base.en.bin",
 		"created": 1765195200,
 		"owned_by": "whisper",
-		"capabilities": ["transcribe", "translate"]
+		"capabilities": ["transcribe", "translate"],
+		"url": "hf://ggerganov/whisper.cpp/ggml-base.en.bin"
 	}`, string(data))
 	assert.JSONEq(string(data), model.String())
 }
