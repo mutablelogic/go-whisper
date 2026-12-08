@@ -41,6 +41,7 @@ func Test_Pull_001(t *testing.T) {
 	}
 	assert.Equal("one", manifest.Id)
 	assert.Equal("tts", manifest.OwnedBy)
+	assert.Equal("owner/repo/one", manifest.Path)
 	assert.False(manifest.PulledAt.IsZero())
 	assert.Equal([]schema.ManifestFile{
 		{Path: "large.bin", URL: "hf://owner/repo/large.bin", Size: 1000, SHA256: sum(strings.Repeat("x", 1000))},
@@ -81,6 +82,7 @@ func Test_Pull_002(t *testing.T) {
 		{Files: []string{"hf://owner/repo/a.bin"}},
 		{Id: "a/b", Files: []string{"hf://owner/repo/a.bin"}},
 		{Id: "..", Files: []string{"hf://owner/repo/a.bin"}},
+		{Id: ".", Files: []string{"hf://owner/repo/a.bin"}},
 		{Id: "one"},
 		{Id: "one", Files: []string{"https://example.com/a.bin"}},
 		{Id: "one", Files: []string{"hf://owner/a.bin"}},

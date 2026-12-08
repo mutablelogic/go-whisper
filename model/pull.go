@@ -92,7 +92,7 @@ func (m *Manager) PullModel(ctx context.Context, model *schema.Model, fn Progres
 	defer unlock()
 
 	// The model is there already
-	if manifest, err := readManifest(dir); err == nil {
+	if manifest, err := m.readManifest(dir); err == nil {
 		return manifest, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -114,7 +114,7 @@ func (m *Manager) PullModel(ctx context.Context, model *schema.Model, fn Progres
 
 	// Pull the files
 	progress := newProgress(fn, total)
-	manifest := &schema.Manifest{Id: model.Id, OwnedBy: model.OwnedBy}
+	manifest := &schema.Manifest{Id: model.Id, OwnedBy: model.OwnedBy, Path: path.Join(sources[0].owner, sources[0].repo, model.Id)}
 	for _, src := range sources {
 		file, err := m.pull(ctx, dir, src, progress)
 		if err != nil {
@@ -138,7 +138,7 @@ func (m *Manager) PullModel(ctx context.Context, model *schema.Model, fn Progres
 // sources returns the files of a model, or ErrBadRequest when it has none, or
 // they aren't hf:// URLs to files in its folder
 func sources(model *schema.Model) ([]*source, error) {
-	if model.Id == "" || model.Id != filepath.Base(model.Id) || !filepath.IsLocal(model.Id) {
+	if !validId(model.Id) {
 		return nil, httpresponse.ErrBadRequest.Withf("model id %q isn't a folder name", model.Id)
 	}
 	if len(model.Files) == 0 {
@@ -362,8 +362,9 @@ func hashFile(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// readManifest returns a model's manifest, or ErrNotExist
-func readManifest(dir string) (*schema.Manifest, error) {
+// readManifest returns the manifest in a model's folder, with the folder's
+// path in the cache, or ErrNotExist
+func (m *Manager) readManifest(dir string) (*schema.Manifest, error) {
 	data, err := os.ReadFile(filepath.Join(dir, manifestName))
 	if err != nil {
 		return nil, err
@@ -372,6 +373,11 @@ func readManifest(dir string) (*schema.Manifest, error) {
 	if err := json.Unmarshal(data, manifest); err != nil {
 		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, manifestName), err)
 	}
+	rel, err := filepath.Rel(m.dir, dir)
+	if err != nil {
+		return nil, err
+	}
+	manifest.Path = filepath.ToSlash(rel)
 	return manifest, nil
 }
 

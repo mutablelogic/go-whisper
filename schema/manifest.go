@@ -15,6 +15,7 @@ import (
 type Manifest struct {
 	Id       string         `json:"id"`
 	OwnedBy  string         `json:"owned_by,omitempty"` // The engine which the model belongs to
+	Path     string         `json:"path"`               // The model's folder in the cache, such as ggerganov/whisper.cpp/ggml-base
 	PulledAt time.Time      `json:"pulled_at"`
 	Files    []ManifestFile `json:"files"`
 }
