@@ -21,8 +21,8 @@ const UnloadInterval = 10 * time.Second
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
-// Run unloads the models whose keep-alive has passed, and which no task is
-// using, every UnloadInterval, until the context is cancelled, when it
+// Run unloads the models whose keep-alive has passed since they were pulled
+// or last used, and which no task is using, every UnloadInterval, until the context is cancelled, when it
 // returns nil. A model without a keep-alive stays loaded until the manager
 // is closed. The models unloaded, and errors, are logged with the logger, or
 // aren't when it's nil. Returns ErrConflict when it's running already.

@@ -42,9 +42,10 @@ type loaded struct {
 	ready     chan struct{}
 	instance  gowhisper.Instance
 	err       error
-	loadedAt  time.Time // Set before ready is closed
-	expiresAt time.Time // When it's kept loaded until, guarded by the manager's lock
-	users     int       // How many use it, guarded by the manager's lock
+	loadedAt  time.Time     // Set before ready is closed
+	keepAlive time.Duration // How long it's kept loaded after it's used, guarded by the manager's lock
+	expiresAt time.Time     // When it's kept loaded until, guarded by the manager's lock
+	users     int           // How many use it, guarded by the manager's lock
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -173,11 +174,15 @@ func (m *Manager) instance(ctx context.Context, id string) (*loaded, error) {
 	}
 }
 
-// release says a model is no longer used
+// release says a model is no longer used, and keeps it loaded for its
+// keep-alive from now, when it has one
 func (m *Manager) release(l *loaded) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l.users--
+	if l.keepAlive > 0 {
+		l.expiresAt = time.Now().Add(l.keepAlive)
+	}
 }
 
 // loadOnce returns a model which is loaded, loading it when it isn't

@@ -70,3 +70,27 @@ func Test_Run_002(t *testing.T) {
 	assert.NoError(manager.WithModel(ctx, "one", func(gowhisper.Instance) error { return nil }))
 	assert.Equal(3, engine.Loads())
 }
+
+func Test_Run_003(t *testing.T) {
+	// Each use of a model keeps it loaded for its keep-alive from when it's
+	// used, and a model without one isn't kept alive
+	assert := assert.New(t)
+	_, manager, _ := newModels(t, t.TempDir(), "one", "two")
+	ctx := context.Background()
+	pulled, err := manager.PullModel(ctx, "one", time.Hour, nil)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	time.Sleep(10 * time.Millisecond)
+	before := time.Now()
+	assert.NoError(manager.WithModel(ctx, "one", func(gowhisper.Instance) error { return nil }))
+	if model, err := manager.GetModel(ctx, "one"); assert.NoError(err) {
+		assert.True(model.ExpiresAt.After(pulled.ExpiresAt))
+		assert.False(model.ExpiresAt.Before(before.Add(time.Hour)))
+	}
+	assert.NoError(manager.WithModel(ctx, "two", func(gowhisper.Instance) error { return nil }))
+	if model, err := manager.GetModel(ctx, "two"); assert.NoError(err) {
+		assert.True(model.Loaded)
+		assert.True(model.ExpiresAt.IsZero())
+	}
+}

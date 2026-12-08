@@ -31,7 +31,8 @@ type entry struct {
 // PullModel pulls a model in an engine's catalog into the cache, unless it's
 // there already, calling fn, when it isn't nil, with the progress. When
 // keepAlive is more than zero, it's loaded, and kept loaded for that long
-// from now. Returns ErrNotFound when no engine has the model.
+// from now, and from each time a task uses it. Returns ErrNotFound when no
+// engine has the model.
 func (m *Manager) PullModel(ctx context.Context, id string, keepAlive time.Duration, fn model.ProgressFn) (_ *schema.ModelWithStatus, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "inference.PullModel",
 		attribute.String("arg.id", id),
@@ -52,7 +53,7 @@ func (m *Manager) PullModel(ctx context.Context, id string, keepAlive time.Durat
 			return nil, err
 		}
 		m.mu.Lock()
-		l.expiresAt = time.Now().Add(keepAlive)
+		l.keepAlive = keepAlive
 		m.mu.Unlock()
 		m.release(l)
 	}
