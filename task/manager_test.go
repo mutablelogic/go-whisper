@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -311,3 +312,182 @@ func (c *cleanup) Delete() error {
 	return nil
 }
 
+func Test_Manager_008(t *testing.T) {
+	// With a concurrency of one, a task runs, and the others are queued
+	// until it finishes, then run in turn; a queued task which is cancelled
+	// doesn't run, and leaves the queue
+	assert := assert.New(t)
+	manager := test.NewTaskManager(t, task.WithConcurrency(1))
+	release := map[string]chan struct{}{"a": make(chan struct{}), "b": make(chan struct{}), "c": make(chan struct{})}
+	var ran []string
+	var mu sync.Mutex
+	add := func(name string) uuid.UUID {
+		record, err := manager.Add(context.Background(), test.NewTask("transcribe", nil, func(ctx gowhisper.TaskContext) error {
+			mu.Lock()
+			ran = append(ran, name)
+			mu.Unlock()
+			ctx.Progress(1, 0)
+			<-release[name]
+			return nil
+		}))
+		if !assert.NoError(err) {
+			t.FailNow()
+		}
+		return record.Id
+	}
+	state := func(id uuid.UUID) schema.State {
+		record, err := manager.Get(context.Background(), id)
+		if !assert.NoError(err) {
+			t.FailNow()
+		}
+		return record.State
+	}
+	a, b, c := add("a"), add("b"), add("c")
+	running(t, manager, a)
+	assert.Equal(schema.StateQueued, state(b))
+	assert.Equal(schema.StateQueued, state(c))
+
+	// A queued task is cancelled, without running
+	record, err := manager.Cancel(context.Background(), c)
+	if assert.NoError(err) {
+		assert.Equal(schema.StateCancelled, record.State)
+		assert.True(record.StartedAt.IsZero())
+	}
+
+	// The next runs when the first finishes
+	close(release["a"])
+	running(t, manager, b)
+	close(release["b"])
+	_, err = manager.Wait(context.Background(), b)
+	assert.NoError(err)
+	mu.Lock()
+	assert.Equal([]string{"a", "b"}, ran)
+	mu.Unlock()
+
+	// And then a task runs at once
+	release["d"] = make(chan struct{})
+	close(release["d"])
+	d := add("d")
+	record, err = manager.Wait(context.Background(), d)
+	if assert.NoError(err) {
+		assert.Equal(schema.StateDone, record.State)
+	}
+}
+
+func Test_Manager_009(t *testing.T) {
+	// With a concurrency of two, two tasks run, and the others are queued,
+	// and no more than two run at once; a queued task isn't deleted: it's
+	// cancelled first
+	assert := assert.New(t)
+	manager := test.NewTaskManager(t, task.WithConcurrency(2))
+	var mu sync.Mutex
+	var active, most int
+	gate := make(chan struct{})
+	var ids []uuid.UUID
+	for range 6 {
+		record, err := manager.Add(context.Background(), test.NewTask("transcribe", nil, func(gowhisper.TaskContext) error {
+			mu.Lock()
+			active++
+			most = max(most, active)
+			mu.Unlock()
+			<-gate
+			mu.Lock()
+			active--
+			mu.Unlock()
+			return nil
+		}))
+		if !assert.NoError(err) {
+			t.FailNow()
+		}
+		ids = append(ids, record.Id)
+	}
+	assert.Eventually(func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return active == 2
+	}, 5*time.Second, time.Millisecond)
+	for _, id := range ids[2:] {
+		record, err := manager.Get(context.Background(), id)
+		if assert.NoError(err) {
+			assert.Equal(schema.StateQueued, record.State)
+		}
+	}
+	_, err := manager.Delete(context.Background(), ids[5])
+	assert.ErrorIs(err, httpresponse.ErrConflict)
+
+	// Let them all finish
+	close(gate)
+	for _, id := range ids {
+		record, err := manager.Wait(context.Background(), id)
+		if assert.NoError(err) {
+			assert.Equal(schema.StateDone, record.State)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(2, most)
+}
+
+func Test_Manager_010(t *testing.T) {
+	// With a concurrency of one, queued tasks run in the order they were
+	// added
+	assert := assert.New(t)
+	manager := test.NewTaskManager(t, task.WithConcurrency(1))
+	var mu sync.Mutex
+	var order []int
+	var ids []uuid.UUID
+	for n := range 10 {
+		record, err := manager.Add(context.Background(), test.NewTask("transcribe", nil, func(gowhisper.TaskContext) error {
+			mu.Lock()
+			order = append(order, n)
+			mu.Unlock()
+			return nil
+		}))
+		if !assert.NoError(err) {
+			t.FailNow()
+		}
+		ids = append(ids, record.Id)
+	}
+	for _, id := range ids {
+		_, err := manager.Wait(context.Background(), id)
+		assert.NoError(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal([]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, order)
+}
+
+func Test_Manager_011(t *testing.T) {
+	// When the manager stops, a queued task is cancelled, without running
+	assert := assert.New(t)
+	store, err := file.New(t.TempDir())
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	manager, err := task.New(store, task.WithConcurrency(1))
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	stop := test.RunTaskManager(t, manager)
+	first, err := manager.Add(context.Background(), test.NewTask("transcribe", nil, block))
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	ran := false
+	queued, err := manager.Add(context.Background(), test.NewTask("transcribe", nil, func(gowhisper.TaskContext) error {
+		ran = true
+		return nil
+	}))
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	running(t, manager, first.Id)
+	stop()
+	for _, id := range []uuid.UUID{first.Id, queued.Id} {
+		record, err := store.GetTask(context.Background(), id)
+		if assert.NoError(err) {
+			assert.Equal(schema.StateCancelled, record.State)
+		}
+	}
+	assert.False(ran)
+}

@@ -15,8 +15,9 @@ import (
 type Opt func(*opts) error
 
 type opts struct {
-	tracer    trace.Tracer
-	retention time.Duration
+	tracer      trace.Tracer
+	retention   time.Duration
+	concurrency uint
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -40,6 +41,16 @@ func applyOpts(opt ...Opt) (*opts, error) {
 func WithTracer(tracer trace.Tracer) Opt {
 	return func(o *opts) error {
 		o.tracer = tracer
+		return nil
+	}
+}
+
+// WithConcurrency sets how many tasks run at once. The others are queued,
+// and run in the order they were added, as tasks finish. Without it, or
+// when it's zero, tasks run as soon as they're added.
+func WithConcurrency(n uint) Opt {
+	return func(o *opts) error {
+		o.concurrency = n
 		return nil
 	}
 }

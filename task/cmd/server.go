@@ -22,7 +22,8 @@ import (
 
 // Flags are how tasks are run
 type Flags struct {
-	Retention time.Duration `name:"task-retention" default:"24h" help:"How long a finished task's record is kept, or 0 to keep them all"`
+	Retention   time.Duration `name:"task-retention" default:"24h" help:"How long a finished task's record is kept, or 0 to keep them all"`
+	Concurrency uint          `name:"task-concurrency" default:"1" help:"How many tasks run at once, such as transcriptions, which share the GPU; others are queued, in turn. 0 runs them all at once"`
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -46,7 +47,7 @@ func (flags *Flags) WithTaskManager(ctx server.Cmd, runner *cmd.RunServer, fn fu
 	if err != nil {
 		return err
 	}
-	manager, err := task.New(store, task.WithTracer(ctx.Tracer()), task.WithRetention(flags.Retention))
+	manager, err := task.New(store, task.WithTracer(ctx.Tracer()), task.WithRetention(flags.Retention), task.WithConcurrency(flags.Concurrency))
 	if err != nil {
 		return err
 	}
