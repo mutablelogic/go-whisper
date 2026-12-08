@@ -64,8 +64,10 @@ func Test_Transcribe_003(t *testing.T) {
 	if assert.Equal([]string{schema.EventTask, schema.EventSegment, schema.EventSegment, schema.EventDone}, names(got)) {
 		assert.Equal("transcribe", decode[schema.Task](t, []byte(got[0].data)).Kind)
 		assert.Equal(" world", decode[schema.Segment](t, []byte(got[2].data)).Text)
+		assert.Equal("en", decode[schema.Segment](t, []byte(got[2].data)).Language)
 		result := decode[schema.Transcription](t, []byte(got[3].data))
 		assert.Equal("hello world", result.Text)
+		assert.Equal("en", result.Language)
 		assert.Empty(result.Segments)
 	}
 
@@ -261,4 +263,18 @@ func newForm(t *testing.T, values map[string]string, files ...string) (string, i
 	}
 	require.NoError(t, form.Close())
 	return form.FormDataContentType(), &buf
+}
+
+func Test_Transcribe_009(t *testing.T) {
+	// Without a language, the result has the one detected, as do its segments
+	assert := assert.New(t)
+	server := newServer(t)
+	status, body := do(t, http.MethodPost, server.URL+"/api/transcribe?model=one", "audio/wav", strings.NewReader("hello\nworld\n"))
+	if assert.Equal(http.StatusOK, status, string(body)) {
+		result := decode[schema.Transcription](t, body)
+		assert.Equal("en", result.Language)
+		for _, segment := range result.Segments {
+			assert.Equal("en", segment.Language)
+		}
+	}
 }

@@ -22,6 +22,7 @@ type Segment struct {
 	Tokens      []string  `json:"tokens,omitempty"`
 	Speaker     string    `json:"speaker,omitempty"`
 	SpeakerTurn bool      `json:"speaker_turn,omitempty"`
+	Language    string    `json:"language,omitempty"` // The language of its text, as it was given, or detected
 }
 
 // Timestamp is a time from the start of the audio, which is in seconds in

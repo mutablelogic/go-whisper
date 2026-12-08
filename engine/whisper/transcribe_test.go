@@ -186,6 +186,22 @@ func Test_Transcribe_006(t *testing.T) {
 	assert.Regexp(`\b(je|le|la|les|et|est|de|des)\b`, strings.ToLower(joined(french)))
 	assert.Regexp(`\b(the|and|is|of|to)\b`, strings.ToLower(joined(english)))
 	assert.NotEqual(joined(french), joined(english))
+	for _, segment := range english {
+		assert.Equal("en", segment.Language)
+	}
+}
+
+func Test_Transcribe_011(t *testing.T) {
+	// Without a language, a multilingual model detects it for each segment
+	assert := assert.New(t)
+	model := load(t, modelTinyMulti)
+	segments, err := transcribe(model.(gowhisper.Transcriber), frenchClip(t), schema.TranscribeRequest{})
+	assert.NoError(err)
+	if assert.NotEmpty(segments) {
+		for _, segment := range segments {
+			assert.Equal("fr", segment.Language)
+		}
+	}
 }
 
 func Test_Transcribe_007(t *testing.T) {

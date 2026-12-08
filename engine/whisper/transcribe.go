@@ -84,6 +84,12 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 		return stop != nil || ctx.Err() != nil
 	})
 	params.SetStateSegmentCallback(state, func(n int) {
+		// The language of the text: English, for a translation, or the
+		// language of the window, given or detected as it's run
+		language := "en"
+		if !translate {
+			language = sys.Whisper_lang_str(state.LangId())
+		}
 		total := state.NumSegments()
 		for i := max(total-n, 0); i < total && stop == nil; i++ {
 			segment := &schema.Segment{
@@ -92,6 +98,7 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 				End:         schema.Timestamp(window.start + state.SegmentT1(i)),
 				Text:        state.SegmentText(i),
 				SpeakerTurn: state.SegmentSpeakerTurnNext(i),
+				Language:    language,
 			}
 			id++
 			if fn != nil {
