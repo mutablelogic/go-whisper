@@ -215,7 +215,7 @@ func Test_Transcribe_009(t *testing.T) {
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	manager, err := inference.New(test.NewTaskManager(t), inference.WithEngine(engine))
+	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(engine))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}

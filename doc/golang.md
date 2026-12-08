@@ -5,7 +5,7 @@ and they can be linked from your Go project (run `make libs` in the repository)
 
 * An **engine** contains a list of models and allows you to use them;
 * A **task manager** runs tasks, and keeps their records in a store, such as a directory of JSON files;
-* An **inference manager** can include one more more engines with the `WithEngine` option, and runs its tasks with the task manager;
+* An **inference manager** can include one more more engines with the `WithEngine` option, keeps a cache of models in a directory, and runs its tasks with the task manager;
 * You ask the inference manager to transcribe or translate: it starts a **task** and returns it.
 
 Some details, like how models are loaded, cached and unloaded are handled by the manager and engines.
@@ -56,7 +56,7 @@ func main() {
  defer tasks.Close()
 
  // An inference manager, which runs tasks on engines
- manager, err := inference.New(tasks, inference.WithEngine(engine))
+ manager, err := inference.New("build/models", tasks, inference.WithEngine(engine))
  if err != nil {
   log.Fatal(err)
  }
@@ -98,6 +98,7 @@ done
 ## Notes
 
 * **Models:** a request names its model by id. The manager runs it with the first engine whose catalog has it, loads it once for all its tasks, and unloads it on `Close`.
+* **Cache:** `manager.Cache()` pulls, lists and deletes models in the cache directory, each in `owner/repo/id` with a `manifest.json`. `inference.WithClientOpts` sets the client which pulls them, such as a token for gated repositories.
 * **Translating:** `manager.Translate` translates into English, with a multilingual model such as `ggml-tiny`. `.en` models don't translate.
 * **Diarizing:** set `req.Diarize` with a model which diarizes, such as `ggml-small.en-tdrz`. Segments then mark speaker turns.
 * **Segmenting:** the engine cuts audio at pauses into windows of up to 30 seconds, and skips silence. `whisper.WithWindow`, `whisper.WithSilence` and `whisper.WithVAD` change how.

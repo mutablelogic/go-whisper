@@ -2,13 +2,16 @@ package inference_test
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 	"testing"
 
 	// Packages
+	client "github.com/mutablelogic/go-client"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	gowhisper "github.com/mutablelogic/go-whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
+	schema "github.com/mutablelogic/go-whisper/schema"
 	test "github.com/mutablelogic/go-whisper/test"
 	assert "github.com/stretchr/testify/assert"
 )
@@ -16,21 +19,36 @@ import (
 func Test_Manager_001(t *testing.T) {
 	// Engines are appended, and are there once each
 	assert := assert.New(t)
-	_, err := inference.New(test.NewTaskManager(t), inference.WithEngine(test.NewEngine("a"), test.NewEngine("a")))
+	_, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(test.NewEngine("a"), test.NewEngine("a")))
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
-	_, err = inference.New(test.NewTaskManager(t), inference.WithEngine(test.NewEngine("a")), inference.WithEngine(test.NewEngine("a")))
+	_, err = inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(test.NewEngine("a")), inference.WithEngine(test.NewEngine("a")))
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
-	_, err = inference.New(test.NewTaskManager(t), inference.WithEngine(test.NewEngine("a"), nil))
+	_, err = inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(test.NewEngine("a"), nil))
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
-	_, err = inference.New(nil)
+	_, err = inference.New(t.TempDir(), nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
+	_, err = inference.New("", test.NewTaskManager(t))
+	assert.ErrorIs(err, httpresponse.ErrBadRequest)
+	_, err = inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithClientOpts(client.OptEndpoint("not a url")))
+	assert.Error(err)
+
+	// The manager has the task manager, and a cache of models in the
+	// directory
 	tasks := test.NewTaskManager(t)
-	manager, err := inference.New(tasks)
+	dir := filepath.Join(t.TempDir(), "models")
+	manager, err := inference.New(dir, tasks)
 	if assert.NoError(err) {
 		assert.Same(tasks, manager.Tasks())
+		assert.NotNil(manager.Cache())
+		assert.DirExists(dir)
+		list, err := manager.Cache().ListModels(context.Background(), schema.ModelListRequest{})
+		if assert.NoError(err) {
+			assert.Zero(list.Count)
+		}
+		assert.NoError(manager.Close())
 	}
 
-	manager, err = inference.New(test.NewTaskManager(t), inference.WithEngine(test.NewEngine("a", "one")), inference.WithEngine(test.NewEngine("b", "two")), inference.WithTracer(nil))
+	manager, err = inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(test.NewEngine("a", "one")), inference.WithEngine(test.NewEngine("b", "two")), inference.WithTracer(nil))
 	if assert.NoError(err) {
 		models, err := manager.Models(context.Background())
 		if assert.NoError(err) && assert.Len(models, 2) {
@@ -44,7 +62,7 @@ func Test_Manager_002(t *testing.T) {
 	// Models are found in the engines, the first which has one
 	assert := assert.New(t)
 	a, b := test.NewEngine("a", "one", "both"), test.NewEngine("b", "two", "both")
-	manager, err := inference.New(test.NewTaskManager(t), inference.WithEngine(a, b))
+	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(a, b))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -73,7 +91,7 @@ func Test_Manager_003(t *testing.T) {
 	// and unloaded when the manager closes
 	assert := assert.New(t)
 	a, b := test.NewEngine("a", "one"), test.NewEngine("b", "two")
-	manager, err := inference.New(test.NewTaskManager(t), inference.WithEngine(a, b))
+	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(a, b))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -106,7 +124,7 @@ func Test_Manager_004(t *testing.T) {
 	// cancelled context; fn's error
 	assert := assert.New(t)
 	a := test.NewEngine("a", test.ModelFail, "one")
-	manager, err := inference.New(test.NewTaskManager(t), inference.WithEngine(a))
+	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(a))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}

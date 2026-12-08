@@ -11,6 +11,7 @@ import (
 	otel "github.com/mutablelogic/go-client/pkg/otel"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	gowhisper "github.com/mutablelogic/go-whisper"
+	model "github.com/mutablelogic/go-whisper/model"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	task "github.com/mutablelogic/go-whisper/task"
 	attribute "go.opentelemetry.io/otel/attribute"
@@ -20,10 +21,12 @@ import (
 // TYPES
 
 // Manager runs requests as tasks, with the engines which have their models,
-// which it loads, and keeps loaded until it's closed
+// which it loads, and keeps loaded until it's closed. Models are pulled into
+// its cache.
 type Manager struct {
 	*opts
-	tasks *task.Manager
+	tasks  *task.Manager
+	models *model.Manager
 
 	mu     sync.Mutex
 	loaded map[string]*loaded // By engine and model id
@@ -40,9 +43,10 @@ type loaded struct {
 ///////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
 
-// New returns a manager of the engines set with WithEngine, whose tasks the
-// task manager runs
-func New(tasks *task.Manager, opt ...Opt) (*Manager, error) {
+// New returns a manager of the engines set with WithEngine, whose models
+// are cached in a directory, which is made when it isn't there, and whose
+// tasks the task manager runs
+func New(dir string, tasks *task.Manager, opt ...Opt) (*Manager, error) {
 	if tasks == nil {
 		return nil, httpresponse.ErrBadRequest.With("no task manager")
 	}
@@ -50,12 +54,21 @@ func New(tasks *task.Manager, opt ...Opt) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{opts: o, tasks: tasks, loaded: make(map[string]*loaded)}, nil
+	models, err := model.New(dir, model.WithTracer(o.tracer), model.WithClientOpts(o.clientOpts...))
+	if err != nil {
+		return nil, err
+	}
+	return &Manager{opts: o, tasks: tasks, models: models, loaded: make(map[string]*loaded)}, nil
 }
 
 // Tasks returns the task manager
 func (m *Manager) Tasks() *task.Manager {
 	return m.tasks
+}
+
+// Cache returns the manager of the models which are pulled
+func (m *Manager) Cache() *model.Manager {
+	return m.models
 }
 
 // Close unloads the models, after the tasks which use them finish. Then
@@ -74,7 +87,7 @@ func (m *Manager) Close() error {
 			result = errors.Join(result, l.instance.Close())
 		}
 	}
-	return result
+	return errors.Join(result, m.models.Close())
 }
 
 ///////////////////////////////////////////////////////////////////////////////
