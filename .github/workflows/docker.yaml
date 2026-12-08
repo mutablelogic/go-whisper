@@ -32,7 +32,8 @@ jobs:
         with:
           fetch-depth: 0
       # The tag is checked as a Docker tag, with room for the longest
-      # suffix, "-jetson-arm64", within Docker's 128 characters
+      # suffix, "-jetson-arm64", within Docker's 128 characters. "latest"
+      # and its variants are kept for releases, so aren't versions
       - id: var
         env:
           TAG: ${{ inputs.tag }}
@@ -42,6 +43,9 @@ jobs:
           if ! printf '%s' "${V}" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,114}$'; then
             echo "Not a Docker tag: ${V}" >&2; exit 1
           fi
+          case "${V}" in
+            latest|latest-*) echo "Not a version: ${V}" >&2; exit 1 ;;
+          esac
           echo "version=${V}" >> "$GITHUB_OUTPUT"
 
   build:
