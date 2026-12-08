@@ -34,7 +34,8 @@ type Store interface {
 	// ErrConflict when it was updated elsewhere.
 	UpdateTask(ctx context.Context, task *schema.Task) (*schema.Task, error)
 
-	// DeleteTask deletes a task, and returns it. Returns ErrNotFound when
-	// there's no task.
-	DeleteTask(ctx context.Context, id uuid.UUID) (*schema.Task, error)
+	// DeleteTask deletes a task when its serial is the stored one, and
+	// returns it. Returns ErrNotFound when there's no task, and ErrConflict
+	// when it was updated elsewhere.
+	DeleteTask(ctx context.Context, id uuid.UUID, serial uint64) (*schema.Task, error)
 }

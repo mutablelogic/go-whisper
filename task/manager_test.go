@@ -267,3 +267,47 @@ func Test_Manager_006(t *testing.T) {
 		assert.Equal(schema.StateDone, record.State)
 	}
 }
+
+func Test_Manager_007(t *testing.T) {
+	// A task which finished before it saw it was cancelled, while it was
+	// still releasing its resources, isn't cancelled: it's a conflict
+	assert := assert.New(t)
+	manager := test.NewTaskManager(t)
+	fake := &cleanup{Task: test.NewTask("transcribe", nil, nil), started: make(chan context.Context, 1)}
+	record, err := manager.Add(context.Background(), fake)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	<-fake.started
+	assert.Eventually(func() bool {
+		record, err := manager.Get(context.Background(), record.Id)
+		return err == nil && record.State == schema.StateDone
+	}, 5*time.Second, time.Millisecond)
+
+	_, err = manager.Cancel(context.Background(), record.Id)
+	assert.ErrorIs(err, httpresponse.ErrConflict)
+	record, err = manager.Get(context.Background(), record.Id)
+	if assert.NoError(err) {
+		assert.Equal(schema.StateDone, record.State)
+	}
+}
+
+// cleanup is a task which finishes at once, and releases its resources
+// once its context is cancelled
+type cleanup struct {
+	*test.Task
+	started chan context.Context
+	ctx     context.Context
+}
+
+func (c *cleanup) Run(ctx gowhisper.TaskContext) error {
+	c.ctx = ctx
+	c.started <- ctx
+	return nil
+}
+
+func (c *cleanup) Delete() error {
+	<-c.ctx.Done()
+	return nil
+}
+

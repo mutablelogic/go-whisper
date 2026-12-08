@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	// Packages
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
@@ -147,6 +149,51 @@ func Test_Transcribe_004(t *testing.T) {
 	assert.Equal(&schema.Progress{Current: 1000}, record.Progress)
 	assert.Equal(2, segments)
 	assert.Zero(r.Closed())
+}
+
+func Test_Transcribe_005(t *testing.T) {
+	// Cancelling a task interrupts a read of its audio which waits, when
+	// the reader has a read deadline
+	assert := assert.New(t)
+	manager := newManager(t, test.NewEngine("a", "one"))
+	r := &stalled{data: "one\n", waiting: make(chan struct{}), deadline: make(chan struct{})}
+	t.Cleanup(func() { r.SetReadDeadline(time.Now()) }) // Before the manager stops, when the task wasn't cancelled
+	record, err := manager.Transcribe(context.Background(), r, schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: "one"}}, nil)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	<-r.waiting
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	record, err = manager.Tasks().Cancel(ctx, record.Id)
+	if assert.NoError(err) {
+		assert.Equal(schema.StateCancelled, record.State)
+	}
+}
+
+// stalled is audio which stops after its data, until its read deadline is
+// set
+type stalled struct {
+	data     string
+	waiting  chan struct{} // Closed when a read waits
+	deadline chan struct{} // Closed when the read deadline is set
+	once     sync.Once
+}
+
+func (s *stalled) Read(p []byte) (int, error) {
+	if s.data != "" {
+		n := copy(p, s.data)
+		s.data = s.data[n:]
+		return n, nil
+	}
+	close(s.waiting)
+	<-s.deadline
+	return 0, os.ErrDeadlineExceeded
+}
+
+func (s *stalled) SetReadDeadline(time.Time) error {
+	s.once.Do(func() { close(s.deadline) })
+	return nil
 }
 
 ///////////////////////////////////////////////////////////////////////////////
