@@ -2,6 +2,7 @@ package inference
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"strings"
 	"time"
@@ -26,7 +27,7 @@ type transcribeTask struct {
 	run    func(context.Context, gowhisper.SegmentFn) error
 	tracer trace.Tracer
 	span   string // The span's name
-	req    any    // The request, for the span
+	req    any    // The request
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -72,6 +73,11 @@ func (m *Manager) TranslateTask(r io.Reader, req schema.TranslateRequest, fn gow
 			return translator.Translate(ctx, r, req, fn)
 		})
 	}}, nil
+}
+
+// MarshalJSON returns the task's request
+func (t *transcribeTask) MarshalJSON() ([]byte, error) {
+	return json.Marshal(t.req)
 }
 
 // Kind returns the capability the task uses

@@ -16,16 +16,21 @@ import (
 func Test_Manager_001(t *testing.T) {
 	// Engines are appended, and are there once each
 	assert := assert.New(t)
-	_, err := inference.New(inference.WithEngine(test.NewEngine("a"), test.NewEngine("a")))
+	_, err := inference.New(test.NewTaskManager(t), inference.WithEngine(test.NewEngine("a"), test.NewEngine("a")))
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
-	_, err = inference.New(inference.WithEngine(test.NewEngine("a")), inference.WithEngine(test.NewEngine("a")))
+	_, err = inference.New(test.NewTaskManager(t), inference.WithEngine(test.NewEngine("a")), inference.WithEngine(test.NewEngine("a")))
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
-	_, err = inference.New(inference.WithEngine(test.NewEngine("a"), nil))
+	_, err = inference.New(test.NewTaskManager(t), inference.WithEngine(test.NewEngine("a"), nil))
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
-	_, err = inference.New()
-	assert.NoError(err)
+	_, err = inference.New(nil)
+	assert.ErrorIs(err, httpresponse.ErrBadRequest)
+	tasks := test.NewTaskManager(t)
+	manager, err := inference.New(tasks)
+	if assert.NoError(err) {
+		assert.Same(tasks, manager.Tasks())
+	}
 
-	manager, err := inference.New(inference.WithEngine(test.NewEngine("a", "one")), inference.WithEngine(test.NewEngine("b", "two")), inference.WithTracer(nil))
+	manager, err = inference.New(test.NewTaskManager(t), inference.WithEngine(test.NewEngine("a", "one")), inference.WithEngine(test.NewEngine("b", "two")), inference.WithTracer(nil))
 	if assert.NoError(err) {
 		models, err := manager.Models(context.Background())
 		if assert.NoError(err) && assert.Len(models, 2) {
@@ -39,7 +44,7 @@ func Test_Manager_002(t *testing.T) {
 	// Models are found in the engines, the first which has one
 	assert := assert.New(t)
 	a, b := test.NewEngine("a", "one", "both"), test.NewEngine("b", "two", "both")
-	manager, err := inference.New(inference.WithEngine(a, b))
+	manager, err := inference.New(test.NewTaskManager(t), inference.WithEngine(a, b))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -68,7 +73,7 @@ func Test_Manager_003(t *testing.T) {
 	// and unloaded when the manager closes
 	assert := assert.New(t)
 	a, b := test.NewEngine("a", "one"), test.NewEngine("b", "two")
-	manager, err := inference.New(inference.WithEngine(a, b))
+	manager, err := inference.New(test.NewTaskManager(t), inference.WithEngine(a, b))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -101,7 +106,7 @@ func Test_Manager_004(t *testing.T) {
 	// cancelled context; fn's error
 	assert := assert.New(t)
 	a := test.NewEngine("a", test.ModelFail, "one")
-	manager, err := inference.New(inference.WithEngine(a))
+	manager, err := inference.New(test.NewTaskManager(t), inference.WithEngine(a))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
