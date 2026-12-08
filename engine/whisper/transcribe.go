@@ -1,0 +1,197 @@
+package whisper
+
+import (
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"time"
+
+	// Packages
+	segmenter "github.com/mutablelogic/go-media/segmenter"
+	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
+	gowhisper "github.com/mutablelogic/go-whisper"
+	schema "github.com/mutablelogic/go-whisper/schema"
+	sys "github.com/mutablelogic/go-whisper/sys/whisper"
+)
+
+///////////////////////////////////////////////////////////////////////////////
+// GLOBALS
+
+// onRun is called before each run of the model, for tests
+var onRun func(params *sys.FullParams, samples []float32)
+
+///////////////////////////////////////////////////////////////////////////////
+// PUBLIC METHODS
+
+// Transcribe reads audio from r, and calls fn with each segment of text in
+// the audio's language
+func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) error {
+	return m.transcribe(ctx, r, req.TranslateRequest, false, req.Diarize != nil && *req.Diarize, fn)
+}
+
+// Translate reads audio from r, and calls fn with each segment of English
+// text. The model must be multilingual.
+func (m *Model) Translate(ctx context.Context, r io.Reader, req schema.TranslateRequest, fn gowhisper.SegmentFn) error {
+	return m.transcribe(ctx, r, req, true, false, fn)
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+// transcribe segments the audio at pauses, and runs the model on windows of
+// those segments, skipping silence. Each call has its own state, so calls run at
+// the same time, and the text so far is the context for the next segment.
+func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.TranslateRequest, translate, diarize bool, fn gowhisper.SegmentFn) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.ctx == nil {
+		return httpresponse.ErrConflict.With("model is unloaded")
+	}
+
+	// Parameters and state
+	params, err := m.params(req, translate, diarize)
+	if err != nil {
+		return err
+	}
+	defer params.Close()
+	state := sys.Whisper_init_state(m.ctx)
+	if state == nil {
+		return httpresponse.ErrInternalError.With("whisper.cpp can't create a state")
+	}
+	defer sys.Whisper_free_state(state)
+	params.SetStateAbortCallback(state, func() bool {
+		return ctx.Err() != nil
+	})
+
+	// Decode and segment the audio
+	seg, err := segmenter.NewReader(r, sys.SampleRate,
+		segmenter.WithSegments(m.opts.window),
+		segmenter.WithMode(segmenter.ModeSilence, m.opts.pause, m.opts.threshold),
+	)
+	if err != nil {
+		return httpresponse.ErrBadRequest.Withf("can't decode the audio: %v", err)
+	}
+	defer seg.Close()
+
+	// Join the pieces between pauses into windows, and run the model on each
+	// window. A gap of silence ends a window,
+	// and isn't transcribed.
+	var id int32
+	var window struct {
+		start   time.Duration
+		samples []float32
+	}
+	run := func() error {
+		if len(window.samples) == 0 {
+			return nil
+		}
+		defer func() { window.samples = window.samples[:0] }()
+		if onRun != nil {
+			onRun(&params, window.samples)
+		}
+		if err := sys.Whisper_full_with_state(m.ctx, state, params, window.samples); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return httpresponse.ErrInternalError.With(err.Error())
+		} else if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		// The state keeps the text so far as the context for the next run,
+		// so the prompt is for the first one: whisper.cpp would add it again
+		params.SetPrompt("")
+
+		for i := range state.NumSegments() {
+			segment := &schema.Segment{
+				Id:          id,
+				Start:       schema.Timestamp(window.start + state.SegmentT0(i)),
+				End:         schema.Timestamp(window.start + state.SegmentT1(i)),
+				Text:        state.SegmentText(i),
+				SpeakerTurn: state.SegmentSpeakerTurnNext(i),
+			}
+			id++
+			if fn != nil {
+				if err := fn(segment); err != nil {
+					return stopError{err}
+				}
+			}
+		}
+		return nil
+	}
+	err = seg.Decode(ctx, func(s *segmenter.Segment) error {
+		silence := s.Class == segmenter.ClassSilence
+		switch {
+		case silence && (len(window.samples) == 0 || s.Duration >= m.opts.gap):
+			return run()
+		case !silence && s.Start+s.Duration-window.start > m.opts.window:
+			if err := run(); err != nil {
+				return err
+			}
+		}
+		if len(window.samples) == 0 {
+			window.start = s.Start
+		}
+		// The samples are only valid during the callback
+		window.samples = append(window.samples, s.Samples...)
+		return nil
+	})
+	if err == nil || errors.Is(err, io.EOF) {
+		err = run()
+	}
+
+	// Return fn's error as it is, even io.EOF
+	var stop stopError
+	switch {
+	case errors.As(err, &stop):
+		return stop.err
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, io.EOF):
+		return nil
+	default:
+		return err
+	}
+}
+
+// params returns the parameters for a request
+func (m *Model) params(req schema.TranslateRequest, translate, diarize bool) (sys.FullParams, error) {
+	// The language is detected unless set
+	language := "auto"
+	if req.Language != nil && *req.Language != "" {
+		language = strings.ToLower(*req.Language)
+	}
+	if language != "auto" && sys.Whisper_lang_id(language) < 0 {
+		return sys.FullParams{}, httpresponse.ErrBadRequest.Withf("unknown language %q", language)
+	}
+	if !sys.Whisper_is_multilingual(m.ctx) {
+		if translate {
+			return sys.FullParams{}, httpresponse.ErrBadRequest.With("model can't translate")
+		}
+		if language != "auto" && language != "en" && language != "english" {
+			return sys.FullParams{}, httpresponse.ErrBadRequest.Withf("model can't transcribe %q", language)
+		}
+		language = "en"
+	}
+
+	params := sys.DefaultFullParams(sys.SAMPLING_GREEDY)
+	params.SetLanguage(language)
+	params.SetTranslate(translate)
+	params.SetDiarize(diarize)
+	if req.Temperature != nil {
+		params.SetTemperature(float32(*req.Temperature))
+	}
+	if req.Prompt != nil {
+		params.SetPrompt(*req.Prompt)
+	}
+	return params, nil
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// TYPES
+
+// stopError is fn's error, which stops the segmenter
+type stopError struct{ err error }
+
+func (e stopError) Error() string { return e.err.Error() }

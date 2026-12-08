@@ -19,14 +19,16 @@ import (
 
 // Engine loads whisper.cpp's models, from the files in its directory
 type Engine struct {
-	dir string
+	dir  string
+	opts *opts
 }
 
-// Model is a whisper.cpp model, loaded into memory. Its sessions run at the
-// same time, each with its own state.
+// Model is a whisper.cpp model, loaded into memory. Its transcriptions and
+// translations run at the same time, each with its own state.
 type Model struct {
-	mu  sync.RWMutex // Held for writing to free the model, for reading to use it
-	ctx *sys.Context
+	mu   sync.RWMutex // Held for writing to free the model, for reading to use it
+	ctx  *sys.Context
+	opts *opts
 }
 
 var _ gowhisper.Engine = (*Engine)(nil)
@@ -36,18 +38,23 @@ var _ gowhisper.Translator = (*Model)(nil)
 ///////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
 
-// New returns the engine, which loads models from the files in dir
-func New(dir string) (*Engine, error) {
+// New returns the engine, which loads models from the files in dir, with
+// options for how audio is segmented
+func New(dir string, opt ...Opt) (*Engine, error) {
+	o, err := applyOpts(opt...)
+	if err != nil {
+		return nil, err
+	}
 	if info, err := os.Stat(dir); err != nil {
 		return nil, err
 	} else if !info.IsDir() {
 		return nil, httpresponse.ErrBadRequest.Withf("not a directory: %q", dir)
 	}
-	return &Engine{dir: dir}, nil
+	return &Engine{dir: dir, opts: o}, nil
 }
 
-// Close unloads the model, after any transcription in progress. Its sessions
-// can then only be closed. It can be called more than once.
+// Close unloads the model, after any transcription in progress. It can be
+// called more than once.
 func (m *Model) Close() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -84,5 +91,5 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (gowhisper.Insta
 	if handle == nil {
 		return nil, httpresponse.ErrInternalError.Withf("whisper.cpp can't load %q", model.Path)
 	}
-	return &Model{ctx: handle}, nil
+	return &Model{ctx: handle, opts: e.opts}, nil
 }

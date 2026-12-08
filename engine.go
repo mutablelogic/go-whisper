@@ -4,7 +4,6 @@ package whisper
 import (
 	"context"
 	"io"
-	"time"
 
 	// Packages
 	schema "github.com/mutablelogic/go-whisper/schema"
@@ -37,35 +36,21 @@ type Instance interface {
 type Transcriber interface {
 	Instance
 
-	// Transcription returns a session which transcribes with the request's
-	// options
-	Transcription(req schema.TranscribeRequest) (Session, error)
+	// Transcribe reads audio from r, in any format FFmpeg can decode, and
+	// calls fn with each segment of text, timed from the start of the audio.
+	// An error from fn stops the transcription and returns that error.
+	Transcribe(ctx context.Context, r io.Reader, req schema.TranscribeRequest, fn SegmentFn) error
 }
 
 // Translator is an instance which turns speech into English text
 type Translator interface {
 	Instance
 
-	// Translation returns a session which translates with the request's
-	// options
-	Translation(req schema.TranslateRequest) (Session, error)
-}
-
-// Session is one task's use of an instance which also contains context for
-// a complete transcription or translation.
-type Session interface {
-	io.Closer
-
-	// Transcribe turns a piece of audio into segments, calling fn with each
-	// one. An error from fn stops the transcription and returns that error.
-	Transcribe(ctx context.Context, audio Audio, fn SegmentFn) error
-}
-
-// Audio is a piece of mono audio, and where it starts in the stream
-type Audio struct {
-	SampleRate int           // Samples a second, in Hz
-	Offset     time.Duration // From the start of the stream
-	Samples    []float32
+	// Translate reads audio from r, in any format FFmpeg can decode, and
+	// calls fn with each segment of English text, timed from the start of
+	// the audio. An error from fn stops the translation and returns that
+	// error.
+	Translate(ctx context.Context, r io.Reader, req schema.TranslateRequest, fn SegmentFn) error
 }
 
 // SegmentFn is called with each segment

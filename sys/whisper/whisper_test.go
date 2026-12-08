@@ -555,3 +555,50 @@ func LoadSamples(path string) ([]float32, error) {
 		return buf.AsFloat32Buffer().Data, nil
 	}
 }
+
+func Test_whisper_state_00(t *testing.T) {
+	// Runs with states on one context: the abort callback stops only its own
+	assert := assert.New(t)
+	w, err := os.Create(filepath.Join(t.TempDir(), MODEL_TINY))
+	if !assert.NoError(err) {
+		t.SkipNow()
+	}
+	defer w.Close()
+	if _, err := whisper.NewClient(MODEL_URL).Get(context.Background(), w, MODEL_TINY); !assert.NoError(err) {
+		t.SkipNow()
+	}
+	ctx := whisper.Whisper_init_from_file_with_params(w.Name(), whisper.DefaultContextParams())
+	if !assert.NotNil(ctx) {
+		t.FailNow()
+	}
+	defer whisper.Whisper_free(ctx)
+	data, err := LoadSamples(SAMPLE_EN)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+
+	for _, abort := range []bool{true, false} {
+		state := whisper.Whisper_init_state(ctx)
+		if !assert.NotNil(state) {
+			t.FailNow()
+		}
+		params := whisper.DefaultFullParams(whisper.SAMPLING_GREEDY)
+		calls := 0
+		params.SetStateAbortCallback(state, func() bool {
+			calls++
+			return abort
+		})
+		err := whisper.Whisper_full_with_state(ctx, state, params, data)
+		assert.Positive(calls)
+		if abort {
+			assert.Error(err)
+			assert.Zero(state.NumSegments())
+		} else if assert.NoError(err) {
+			assert.Positive(state.NumSegments())
+			assert.Contains(strings.ToLower(state.SegmentText(0)), "ask not")
+			assert.Less(state.SegmentT0(0), state.SegmentT1(state.NumSegments()-1))
+		}
+		whisper.Whisper_free_state(state)
+		params.Close()
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	// Packages
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
@@ -35,6 +36,21 @@ func Test_Engine_001(t *testing.T) {
 	assert.NoError(os.WriteFile(file, nil, 0o644))
 	_, err = whisper.New(file)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
+
+	// Options out of range
+	for _, opt := range []whisper.Opt{
+		whisper.WithWindow(500 * time.Millisecond),
+		whisper.WithWindow(31 * time.Second),
+		whisper.WithSilence(50*time.Millisecond, 0, 0),
+		whisper.WithSilence(0, -time.Second, 0),
+		whisper.WithSilence(0, 0, 1.5),
+		whisper.WithSilence(2*time.Second, 0, 0), // gap shorter than the pause
+	} {
+		_, err := whisper.New(t.TempDir(), opt)
+		assert.ErrorIs(err, httpresponse.ErrBadRequest)
+	}
+	_, err = whisper.New(t.TempDir(), whisper.WithWindow(10*time.Second), whisper.WithSilence(time.Second, 2*time.Second, 0.02))
+	assert.NoError(err)
 }
 
 func Test_Engine_002(t *testing.T) {
