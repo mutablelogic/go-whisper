@@ -19,6 +19,8 @@ With `Accept: text/event-stream`, a pull streams `progress` events, then `done` 
 | --- | --- |
 | `POST /api/transcribe` | Transcribe audio |
 | `POST /api/translate` | Translate audio into English |
+| `GET /api/transcribe` | Transcribe live audio over a WebSocket |
+| `GET /api/translate` | Translate live audio over a WebSocket |
 
 - The audio is the body, with `model` and the other values in the query, or a `multipart/form-data` file, after the values.
 - The values are `model`, `language` (detected when it isn't given), `prompt`, `temperature`, and `diarize` (transcribe only).
@@ -30,6 +32,14 @@ With `Accept: text/event-stream`, a pull streams `progress` events, then `done` 
 curl --data-binary @samples/jfk.wav 'localhost:8081/api/transcribe?model=ggml-tiny.en'
 curl -F model=ggml-tiny.en -F audio=@samples/jfk.wav localhost:8081/api/translate
 ```
+
+### Live audio
+
+- `GET` upgrades to a WebSocket, with the values in the query.
+- The client sends binary messages of mono signed 16-bit little-endian samples at 16 kHz, then an empty one when the audio ends.
+- The server sends the stream's events as JSON text messages, such as `{"event": "segment", "data": {...}}`.
+- A segment is sent when a pause, or the window's length, ends it.
+- The server closes the connection after `done`, or with 4000 plus the error's status, such as 4404.
 
 ## Tasks
 

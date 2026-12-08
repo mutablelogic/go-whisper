@@ -86,6 +86,15 @@ func Test_Pipe_001(t *testing.T) {
 // it arrives, and whose read and write timeouts are the timeout
 func newPipeClient(t *testing.T, timeout time.Duration) *httpclient.Client {
 	t.Helper()
+	c, err := httpclient.New(newPipeServer(t, timeout) + "/api")
+	require.NoError(t, err)
+	return c
+}
+
+// newPipeServer returns the URL of a server with the tiny model, and the
+// read and write timeouts
+func newPipeServer(t *testing.T, timeout time.Duration) string {
+	t.Helper()
 	engine, err := whisper.New(modelDir(t, modelTiny))
 	require.NoError(t, err)
 	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(engine))
@@ -100,7 +109,5 @@ func newPipeClient(t *testing.T, timeout time.Duration) *httpclient.Client {
 	server.Config.ReadTimeout, server.Config.WriteTimeout = timeout, timeout
 	server.Start()
 	t.Cleanup(server.Close)
-	c, err := httpclient.New(server.URL + "/api")
-	require.NoError(t, err)
-	return c
+	return server.URL
 }

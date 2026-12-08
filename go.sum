@@ -44,6 +44,8 @@ github.com/clipperhouse/displaywidth v0.11.0 h1:lBc6kY44VFw+TDx4I8opi/EtL9m20WSE
 github.com/clipperhouse/displaywidth v0.11.0/go.mod h1:bkrFNkf81G8HyVqmKGxsPufD3JhNl3dSqnGhOoSD/o0=
 github.com/clipperhouse/uax29/v2 v2.7.0 h1:+gs4oBZ2gPfVrKPthwbMzWZDaAFPGYK72F0NJv2v7Vk=
 github.com/clipperhouse/uax29/v2 v2.7.0/go.mod h1:EFJ2TJMRUaplDxHKj1qAEhCtQPW2tJSwu5BF98AuoVM=
+github.com/coder/websocket v1.8.16 h1:3u7G2/C4IF5ncN2CgWFzJDxi6r2YcAkrH4iuhW9Ufwo=
+github.com/coder/websocket v1.8.16/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=
 github.com/containerd/errdefs v1.0.0 h1:tg5yIfIlQIrxYtu9ajqY42W3lpS19XqdxRQeEwYG8PI=
 github.com/containerd/errdefs v1.0.0/go.mod h1:+YBYIdtsnF4Iw6nWZhJcqGSg/dwvV7tyJ/kCkyJ2k+M=
 github.com/containerd/errdefs/pkg v0.3.0 h1:9IKJ06FvyNlexW690DXuQNx2KA2cUJXx151Xdx3ZPPE=
@@ -153,8 +155,8 @@ github.com/mutablelogic/go-metadata v1.1.15 h1:JhcLN2ClNHfsQeF2qOObNqA0/X1X6uPJn
 github.com/mutablelogic/go-metadata v1.1.15/go.mod h1:CKR+WKRK4HqVjT7dzi3hjAX3ooyhFwotvuMGvz8I2ug=
 github.com/mutablelogic/go-pg v1.4.7 h1:+1D5QdG6oJiFCu+gGIIkQxxDHzDBYA9W7BX4gw6oBaE=
 github.com/mutablelogic/go-pg v1.4.7/go.mod h1:ZtVOs5LqGSkLyBigRSgH+fYLVZwwpoPAHhYqEvpi4z4=
-github.com/mutablelogic/go-server v1.8.36 h1:uV1EszM+TI1p7iBemUgF3PzbQrUrqazDh/CHMJHEr2Q=
-github.com/mutablelogic/go-server v1.8.36/go.mod h1:vI9qNaTLRdUTzkeSCSCC2I7aEx1cVBFI3kk82oGL1+w=
+github.com/mutablelogic/go-server v1.8.37 h1:qPpsGPadbuljEGzteGVDE5s9yJ2AQs4D48OG4+ZPo58=
+github.com/mutablelogic/go-server v1.8.37/go.mod h1:OqXO5IqZUywWdvMX3StZOKV9//ashQ1RzZRv6htRemQ=
 github.com/mutablelogic/go-tokenizer v0.0.3 h1:6oaa80TaAl+nVpd+M9QhlJPbP7y5/thq4d0dKjreiLs=
 github.com/mutablelogic/go-tokenizer v0.0.3/go.mod h1:zdAyIhfqUKxFXb8MwChbXNwMOZt/5NlUylmx6Qjr4v8=
 github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8Oi/yOhh5U=
