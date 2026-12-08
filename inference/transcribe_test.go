@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 
 	// Packages
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
@@ -16,155 +16,150 @@ import (
 )
 
 func Test_Transcribe_001(t *testing.T) {
-	// A transcription's segments, progress and results, with the engine
-	// which has the model
+	// A transcription runs on the task manager with the engine which has
+	// the model, and its record has its request and progress
 	assert := assert.New(t)
 	a, b := test.NewEngine("a", "one"), test.NewEngine("b", "two")
-	manager, err := inference.New(test.NewTaskManager(t), inference.WithEngine(a, b))
-	if !assert.NoError(err) {
-		t.FailNow()
-	}
-	defer manager.Close()
+	manager := newManager(t, a, b)
 
 	var segments []*schema.Segment
 	req := schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: "two"}, Diarize: new(bool)}
-	task, err := manager.TranscribeTask(strings.NewReader("one\ntwo\nthree"), req, func(s *schema.Segment) error {
+	record, err := manager.Transcribe(context.Background(), strings.NewReader("one\ntwo\nthree"), req, func(s *schema.Segment) error {
 		segments = append(segments, s)
 		return nil
 	})
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	assert.Equal(string(schema.CapabilityTranscribe), task.Kind())
+	assert.Equal(string(schema.CapabilityTranscribe), record.Kind)
+	assert.Equal(schema.StateQueued, record.State)
 
-	ctx := test.NewTaskContext(context.Background())
-	if assert.NoError(task.Run(ctx)) {
-		results := test.Results[schema.Transcription](ctx)
-		assert.Equal(0, a.Loads())
-		assert.Equal([]any{req}, b.Requests())
-		assert.Len(segments, 3)
-		assert.Equal([]uint64{1000, 2000, 3000}, ctx.Progresses())
-		if assert.Len(results, 4) {
-			// The first result is empty, and each is a copy
-			assert.Equal(schema.Transcription{Task: "transcribe"}, results[0])
-			assert.Equal("one", results[1].Text)
-			assert.Len(results[1].Segments, 1)
-			assert.Equal("one two", results[2].Text)
-			last := results[3]
-			assert.Equal("one two three", last.Text)
-			assert.Equal(segments, last.Segments)
-			assert.Equal(schema.Timestamp(3*time.Second), last.Duration)
-		}
+	record = wait(t, manager, record)
+	assert.Equal(schema.StateDone, record.State)
+	assert.JSONEq(`{"model":"two","diarize":false}`, string(record.Request))
+	assert.Equal(&schema.Progress{Current: 3000}, record.Progress)
+	assert.Equal(0, a.Loads())
+	assert.Equal([]any{req}, b.Requests())
+	if assert.Len(segments, 3) {
+		assert.Equal(" three", segments[2].Text)
 	}
-	assert.NoError(task.Delete())
 }
 
 func Test_Transcribe_002(t *testing.T) {
 	// A translation, without a function
 	assert := assert.New(t)
 	a := test.NewEngine("a", "one")
-	manager, err := inference.New(test.NewTaskManager(t), inference.WithEngine(a))
-	if !assert.NoError(err) {
-		t.FailNow()
-	}
-	defer manager.Close()
+	manager := newManager(t, a)
 	req := schema.TranslateRequest{Model: "one", Language: new(string)}
-	task, err := manager.TranslateTask(strings.NewReader("un\ndeux"), req, nil)
+	record, err := manager.Translate(context.Background(), strings.NewReader("un\ndeux"), req, nil)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	assert.Equal(string(schema.CapabilityTranslate), task.Kind())
-	ctx := test.NewTaskContext(context.Background())
-	assert.NoError(task.Run(ctx))
-	if results := test.Results[schema.Transcription](ctx); assert.NotEmpty(results) {
-		assert.Equal([]any{req}, a.Requests())
-		last := results[len(results)-1]
-		assert.Equal("translate", last.Task)
-		assert.Equal("UN DEUX", last.Text)
-		assert.Len(last.Segments, 2)
-	}
+	assert.Equal(string(schema.CapabilityTranslate), record.Kind)
+	record = wait(t, manager, record)
+	assert.Equal(schema.StateDone, record.State)
+	assert.Equal(&schema.Progress{Current: 2000}, record.Progress)
+	assert.Equal([]any{req}, a.Requests())
 }
 
 func Test_Transcribe_003(t *testing.T) {
-	// A task isn't made without a model which can do it, and doesn't run
-	// when the model's instance can't
+	// A task isn't added without a model which can do it, and fails when
+	// the model's instance can't
 	assert := assert.New(t)
 	a := test.NewEngine("a", "one", test.ModelTranscriber, test.ModelFail, test.ModelNone)
 	a.SetCapabilities("one", schema.CapabilityTranscribe)
-	manager, err := inference.New(test.NewTaskManager(t), inference.WithEngine(a))
-	if !assert.NoError(err) {
-		t.FailNow()
-	}
-	defer manager.Close()
-	r := strings.NewReader("one")
+	manager := newManager(t, a)
+	ctx := context.Background()
+	r := strings.NewReader("")
 
-	_, err = manager.TranscribeTask(r, schema.TranscribeRequest{}, nil)
+	_, err := manager.Transcribe(ctx, r, schema.TranscribeRequest{}, nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
-	_, err = manager.TranscribeTask(r, schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: "two"}}, nil)
+	_, err = manager.Transcribe(ctx, r, schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: "two"}}, nil)
 	assert.ErrorIs(err, httpresponse.ErrNotFound)
-	_, err = manager.TranslateTask(r, schema.TranslateRequest{Model: "two"}, nil)
+	_, err = manager.Translate(ctx, r, schema.TranslateRequest{Model: "two"}, nil)
 	assert.ErrorIs(err, httpresponse.ErrNotFound)
-	_, err = manager.TranslateTask(r, schema.TranslateRequest{Model: "one"}, nil)
+	_, err = manager.Translate(ctx, r, schema.TranslateRequest{Model: "one"}, nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 
 	// Diarizing needs a model which diarizes, unless it's false
 	diarize := func(model string, v bool) schema.TranscribeRequest {
 		return schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: model}, Diarize: &v}
 	}
-	_, err = manager.TranscribeTask(r, diarize("one", true), nil)
+	_, err = manager.Transcribe(ctx, r, diarize("one", true), nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
-	_, err = manager.TranscribeTask(r, diarize("one", false), nil)
-	assert.NoError(err)
-	_, err = manager.TranscribeTask(r, diarize(test.ModelTranscriber, true), nil)
-	assert.NoError(err)
+	for _, req := range []schema.TranscribeRequest{diarize("one", false), diarize(test.ModelTranscriber, true)} {
+		record, err := manager.Transcribe(ctx, strings.NewReader("one"), req, nil)
+		if assert.NoError(err) {
+			assert.Equal(schema.StateDone, wait(t, manager, record).State)
+		}
+	}
 
-	task, err := manager.TranslateTask(r, schema.TranslateRequest{Model: test.ModelTranscriber}, nil)
-	if assert.NoError(err) {
-		assert.ErrorIs(task.Run(test.NewTaskContext(context.Background())), httpresponse.ErrBadRequest)
+	// The instance can't do it, or the model doesn't load
+	failed := func(record *schema.Task, err error) string {
+		if !assert.NoError(err) {
+			return ""
+		}
+		record = wait(t, manager, record)
+		assert.Equal(schema.StateError, record.State)
+		return record.Error
 	}
-	task, err = manager.TranscribeTask(r, schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: test.ModelNone}}, nil)
-	if assert.NoError(err) {
-		assert.ErrorIs(task.Run(test.NewTaskContext(context.Background())), httpresponse.ErrBadRequest)
-	}
-	task, err = manager.TranscribeTask(r, schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: test.ModelFail}}, nil)
-	if assert.NoError(err) {
-		assert.Error(task.Run(test.NewTaskContext(context.Background())))
-	}
+	assert.Contains(failed(manager.Translate(ctx, r, schema.TranslateRequest{Model: test.ModelTranscriber}, nil)), "doesn't translate")
+	assert.Contains(failed(manager.Transcribe(ctx, r, schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: test.ModelNone}}, nil)), "doesn't transcribe")
+	assert.NotEmpty(failed(manager.Transcribe(ctx, r, schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: test.ModelFail}}, nil)))
 }
 
 func Test_Transcribe_004(t *testing.T) {
-	// fn's error stops the task, and the segment isn't in the result; a
-	// cancelled context stops it; the reader isn't closed
+	// fn's error fails the task, and the reader isn't closed
 	assert := assert.New(t)
-	manager, err := inference.New(test.NewTaskManager(t), inference.WithEngine(test.NewEngine("a", "one")))
-	if !assert.NoError(err) {
-		t.FailNow()
-	}
-	defer manager.Close()
+	manager := newManager(t, test.NewEngine("a", "one"))
 	req := schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: "one"}}
-	errStop := errors.New("stop")
-	task, err := manager.TranscribeTask(strings.NewReader("one\ntwo"), req, func(s *schema.Segment) error {
+	r := test.NewReader(strings.NewReader("one\ntwo"))
+	var mu sync.Mutex
+	var segments int
+	record, err := manager.Transcribe(context.Background(), r, req, func(s *schema.Segment) error {
+		mu.Lock()
+		defer mu.Unlock()
+		segments++
 		if s.Id == 1 {
-			return errStop
+			return errors.New("stop")
 		}
 		return nil
 	})
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	ctx := test.NewTaskContext(context.Background())
-	assert.ErrorIs(task.Run(ctx), errStop)
-	if results := test.Results[schema.Transcription](ctx); assert.NotEmpty(results) {
-		assert.Equal("one", results[len(results)-1].Text)
-	}
+	record = wait(t, manager, record)
+	assert.Equal(schema.StateError, record.State)
+	assert.Equal("stop", record.Error)
+	assert.Equal(&schema.Progress{Current: 1000}, record.Progress)
+	assert.Equal(2, segments)
+	assert.Zero(r.Closed())
+}
 
-	cancelled, cancel := context.WithCancel(context.Background())
-	cancel()
-	r := test.NewReader(strings.NewReader("one"))
-	task, err = manager.TranscribeTask(r, req, nil)
-	if assert.NoError(err) {
-		assert.ErrorIs(task.Run(test.NewTaskContext(cancelled)), context.Canceled)
-		assert.NoError(task.Delete())
-		assert.Zero(r.Closed())
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+// newManager returns a manager of the engines, closed after the test
+func newManager(t *testing.T, engines ...*test.Engine) *inference.Manager {
+	t.Helper()
+	opts := make([]inference.Opt, 0, len(engines))
+	for _, engine := range engines {
+		opts = append(opts, inference.WithEngine(engine))
 	}
+	manager, err := inference.New(test.NewTaskManager(t), opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { manager.Close() })
+	return manager
+}
+
+// wait returns a task's record once it's finished
+func wait(t *testing.T, manager *inference.Manager, record *schema.Task) *schema.Task {
+	t.Helper()
+	record, err := manager.Tasks().Wait(context.Background(), record.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return record
 }

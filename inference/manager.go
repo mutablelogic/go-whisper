@@ -1,5 +1,5 @@
-// Package inference makes tasks of requests, which run on the model each
-// request names, with the engine which has it
+// Package inference runs requests as tasks on the task manager, with the
+// model each request names, and the engine which has it
 package inference
 
 import (
@@ -19,7 +19,7 @@ import (
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// Manager makes tasks of requests, for the engines which have their models,
+// Manager runs requests as tasks, with the engines which have their models,
 // which it loads, and keeps loaded until it's closed
 type Manager struct {
 	*opts

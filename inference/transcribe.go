@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"strings"
 	"time"
 
 	// Packages
@@ -33,13 +32,14 @@ type transcribeTask struct {
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
-// TranscribeTask returns a task which transcribes audio from r with the
-// request's model, calling fn, when it isn't nil, with each segment. Its
-// progress is the end of the last segment, in milliseconds, and its result
-// is the schema.Transcription so far. The task doesn't close r. Returns
-// ErrNotFound when no engine has the model, and ErrBadRequest when the model
-// doesn't transcribe, or diarize when the request asks it to.
-func (m *Manager) TranscribeTask(r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) (gowhisper.Task, error) {
+// Transcribe adds a task to the task manager which transcribes audio from
+// r with the request's model, calling fn, when it isn't nil, with each
+// segment, and returns its record. Its progress is the end of the last
+// segment, in milliseconds. The task doesn't close r, so keep it open until
+// the task finishes. Returns ErrNotFound when no engine has the model, and
+// ErrBadRequest when the model doesn't transcribe, or diarize when the
+// request asks it to.
+func (m *Manager) Transcribe(ctx context.Context, r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) (*schema.Task, error) {
 	capabilities := []schema.Capability{schema.CapabilityTranscribe}
 	if req.Diarize != nil && *req.Diarize {
 		capabilities = append(capabilities, schema.CapabilityDiarize)
@@ -47,7 +47,7 @@ func (m *Manager) TranscribeTask(r io.Reader, req schema.TranscribeRequest, fn g
 	if err := m.can(req.Model, capabilities...); err != nil {
 		return nil, err
 	}
-	return &transcribeTask{kind: schema.CapabilityTranscribe, fn: fn, tracer: m.tracer, span: "inference.Transcribe", req: req, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
+	return m.tasks.Add(ctx, &transcribeTask{kind: schema.CapabilityTranscribe, fn: fn, tracer: m.tracer, span: "inference.Transcribe", req: req, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
 		return m.WithModel(ctx, req.Model, func(instance gowhisper.Instance) error {
 			transcriber, ok := instance.(gowhisper.Transcriber)
 			if !ok {
@@ -55,16 +55,16 @@ func (m *Manager) TranscribeTask(r io.Reader, req schema.TranscribeRequest, fn g
 			}
 			return transcriber.Transcribe(ctx, r, req, fn)
 		})
-	}}, nil
+	}})
 }
 
-// TranslateTask returns a task like TranscribeTask's, which translates the
-// audio into English
-func (m *Manager) TranslateTask(r io.Reader, req schema.TranslateRequest, fn gowhisper.SegmentFn) (gowhisper.Task, error) {
+// Translate adds a task like Transcribe's, which translates the audio into
+// English
+func (m *Manager) Translate(ctx context.Context, r io.Reader, req schema.TranslateRequest, fn gowhisper.SegmentFn) (*schema.Task, error) {
 	if err := m.can(req.Model, schema.CapabilityTranslate); err != nil {
 		return nil, err
 	}
-	return &transcribeTask{kind: schema.CapabilityTranslate, fn: fn, tracer: m.tracer, span: "inference.Translate", req: req, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
+	return m.tasks.Add(ctx, &transcribeTask{kind: schema.CapabilityTranslate, fn: fn, tracer: m.tracer, span: "inference.Translate", req: req, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
 		return m.WithModel(ctx, req.Model, func(instance gowhisper.Instance) error {
 			translator, ok := instance.(gowhisper.Translator)
 			if !ok {
@@ -72,7 +72,7 @@ func (m *Manager) TranslateTask(r io.Reader, req schema.TranslateRequest, fn gow
 			}
 			return translator.Translate(ctx, r, req, fn)
 		})
-	}}, nil
+	}})
 }
 
 // MarshalJSON returns the task's request
@@ -93,23 +93,15 @@ func (t *transcribeTask) Run(ctx gowhisper.TaskContext) (err error) {
 	)
 	defer func() { endSpan(err) }()
 
-	var text strings.Builder
-	result := schema.Transcription{Task: string(t.kind)}
-	ctx.Result(result)
+	var end schema.Timestamp
 	return t.run(spanCtx, func(segment *schema.Segment) error {
 		if t.fn != nil {
 			if err := t.fn(segment); err != nil {
 				return err
 			}
 		}
-
-		// The result is a copy, so it isn't changed by the next segment
-		text.WriteString(segment.Text)
-		result.Segments = append(result.Segments, segment)
-		result.Text = strings.TrimSpace(text.String())
-		result.Duration = max(result.Duration, segment.End)
-		ctx.Result(result)
-		ctx.Progress(uint64(time.Duration(result.Duration).Milliseconds()), 0)
+		end = max(end, segment.End)
+		ctx.Progress(uint64(time.Duration(end).Milliseconds()), 0)
 		return nil
 	})
 }

@@ -53,9 +53,7 @@ func Test_Manager_001(t *testing.T) {
 
 	fake := test.NewTask("transcribe", map[string]string{"model": "tiny"}, func(ctx gowhisper.TaskContext) error {
 		ctx.Progress(1, 2)
-		ctx.Result("half")
 		ctx.Progress(2, 2)
-		ctx.Result("all")
 		return nil
 	})
 	// The task isn't cancelled with the context it's added with

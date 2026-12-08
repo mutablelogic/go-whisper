@@ -24,15 +24,13 @@ type Task interface {
 	Delete() error
 }
 
-// TaskContext can return any progress or results as a task progresses
+// TaskContext says how a task is getting on. A task's output, which could be
+// anything, such as audio, goes to its caller some other way, such as a
+// callback.
 type TaskContext interface {
 	context.Context
 
 	// Progress says how far the task has got.
 	// The total is zero when it isn't known, as for a live source.
 	Progress(current, total uint64)
-
-	// Result sets what the task returned. It can be called more than once,
-	// such as after each segment of a transcription, and the last is kept.
-	Result(any)
 }
