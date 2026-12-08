@@ -23,12 +23,14 @@ type TranscribeCommands struct {
 }
 
 type TranslateCmd struct {
-	Model       string   `arg:"" name:"model" help:"Model id, such as ggml-tiny.en."`
-	Path        string   `arg:"" name:"file" help:"Audio file, or - for standard input."`
-	Language    string   `name:"language" help:"Language of the audio (two-letter code), which is detected when it isn't given."`
-	Prompt      string   `name:"prompt" help:"Text to guide the model's style, such as names."`
-	Temperature *float64 `name:"temperature" help:"Sampling temperature (0-1)."`
-	Format      string   `name:"format" enum:"segments,text,srt,vtt" default:"segments" help:"Print each segment with its times, or the text, or subtitles, in SRT or WebVTT format, whose cues are segments joined to be read, ending where the speaker or language changes, and a new speaker's cue starting with >>. WebVTT has a note with the model and language, and marks a cue in another language (${enum})."`
+	Model       string         `arg:"" name:"model" help:"Model id, such as ggml-tiny.en."`
+	Path        string         `arg:"" name:"file" help:"Audio file, or - for standard input."`
+	Language    string         `name:"language" help:"Language of the audio (two-letter code), which is detected when it isn't given."`
+	Prompt      string         `name:"prompt" help:"Text to guide the model's style, such as names."`
+	Temperature *float64       `name:"temperature" help:"Sampling temperature (0-1)."`
+	Window      *time.Duration `name:"window" help:"The longest audio the model runs on at once, cut at a pause, which is the server's when it isn't given."`
+	Gap         *time.Duration `name:"gap" help:"The shortest silence which ends a window, so its text is returned, which is the server's when it isn't given."`
+	Format      string         `name:"format" enum:"segments,text,srt,vtt" default:"segments" help:"Print each segment with its times, or the text, or subtitles, in SRT or WebVTT format, whose cues are segments joined to be read, ending where the speaker or language changes, and a new speaker's cue starting with >>. WebVTT has a note with the model and language, and marks a cue in another language (${enum})."`
 }
 
 type TranscribeCmd struct {
@@ -63,7 +65,7 @@ func (cmd *TranslateCmd) Run(ctx server.Cmd) error {
 
 // request returns the request of the command's values
 func (cmd *TranslateCmd) request() schema.TranslateRequest {
-	req := schema.TranslateRequest{Model: cmd.Model, Temperature: cmd.Temperature}
+	req := schema.TranslateRequest{Model: cmd.Model, Temperature: cmd.Temperature, Window: cmd.Window, Gap: cmd.Gap}
 	if cmd.Language != "" {
 		req.Language = &cmd.Language
 	}

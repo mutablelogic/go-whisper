@@ -78,6 +78,7 @@ func Test_Pipe_001(t *testing.T) {
 	assert.Greater(last.Sub(start), 10*timeout, "the upload is longer than the server's timeouts")
 	assert.True(first.Before(last), "a segment arrived before the last of the audio was written")
 	assert.Equal(2, strings.Count(words(segments), jfk))
+	assert.Regexp(`^and so .*fellow americans ask not`, words(segments), "the start of the audio is transcribed")
 	assert.Greater(time.Duration(result.Duration), 20*time.Second)
 }
 
@@ -85,6 +86,15 @@ func Test_Pipe_001(t *testing.T) {
 // with the tiny English model, which passes the request's body to them as
 // it arrives, and whose read and write timeouts are the timeout
 func newPipeClient(t *testing.T, timeout time.Duration) *httpclient.Client {
+	t.Helper()
+	c, err := httpclient.New(newPipeServer(t, timeout) + "/api")
+	require.NoError(t, err)
+	return c
+}
+
+// newPipeServer returns the URL of a server with the tiny model, and the
+// read and write timeouts
+func newPipeServer(t *testing.T, timeout time.Duration) string {
 	t.Helper()
 	engine, err := whisper.New(modelDir(t, modelTiny))
 	require.NoError(t, err)
@@ -100,7 +110,5 @@ func newPipeClient(t *testing.T, timeout time.Duration) *httpclient.Client {
 	server.Config.ReadTimeout, server.Config.WriteTimeout = timeout, timeout
 	server.Start()
 	t.Cleanup(server.Close)
-	c, err := httpclient.New(server.URL + "/api")
-	require.NoError(t, err)
-	return c
+	return server.URL
 }

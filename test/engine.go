@@ -210,6 +210,10 @@ func lines(ctx context.Context, r io.Reader, language string, text func(string) 
 	if err != nil {
 		return err
 	}
+	// A WAV header, of live audio, is skipped, as a decoder skips it
+	if len(data) >= 44 && string(data[:4]) == "RIFF" {
+		data = data[44:]
+	}
 	for n, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 		if err := ctx.Err(); err != nil {
 			return err

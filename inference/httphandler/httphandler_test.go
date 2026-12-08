@@ -16,6 +16,7 @@ import (
 	inference "github.com/mutablelogic/go-whisper/inference"
 	httphandler "github.com/mutablelogic/go-whisper/inference/httphandler"
 	schema "github.com/mutablelogic/go-whisper/schema"
+	task "github.com/mutablelogic/go-whisper/task"
 	test "github.com/mutablelogic/go-whisper/test"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
@@ -55,8 +56,8 @@ type event struct {
 
 // newServer returns a server of the handlers, at /api, with a fake engine,
 // "a", whose models are one and two, whose files are on a fake hub, and
-// "fail", which fails to load
-func newServer(t *testing.T) *server {
+// "fail", which fails to load, and a task manager with the options
+func newServer(t *testing.T, opt ...task.Opt) *server {
 	t.Helper()
 	hub := test.NewHub(t)
 	engine := test.NewEngine("a", "one", "two", test.ModelFail)
@@ -65,7 +66,7 @@ func newServer(t *testing.T) *server {
 		engine.SetFiles(id, schema.ModelFile{URL: "hf://owner/repo/" + id + ".bin"})
 	}
 	engine.SetCapabilities("two", schema.CapabilityTranscribe)
-	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(engine), inference.WithClientOpts(client.OptEndpoint(hub.URL())))
+	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t, opt...), inference.WithEngine(engine), inference.WithClientOpts(client.OptEndpoint(hub.URL())))
 	require.NoError(t, err)
 	t.Cleanup(func() { manager.Close() })
 

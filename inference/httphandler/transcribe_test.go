@@ -13,6 +13,7 @@ import (
 
 	// Packages
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
+	httphandler "github.com/mutablelogic/go-whisper/inference/httphandler"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
@@ -226,6 +227,23 @@ func Test_Transcribe_008(t *testing.T) {
 
 ///////////////////////////////////////////////////////////////////////////////
 // HELPERS
+
+func Test_Spoken_001(t *testing.T) {
+	assert := assert.New(t)
+	segment := func(language string, start, end int) *schema.Segment {
+		return &schema.Segment{Language: language, Start: schema.Timestamp(time.Duration(start) * time.Second), End: schema.Timestamp(time.Duration(end) * time.Second)}
+	}
+
+	// No segments, or none with a language
+	assert.Equal("", httphandler.Spoken(nil))
+	assert.Equal("", httphandler.Spoken([]*schema.Segment{segment("", 0, 1)}))
+
+	// The language with most speech, not most segments
+	assert.Equal("de", httphandler.Spoken([]*schema.Segment{segment("en", 0, 1), segment("en", 1, 2), segment("de", 2, 5)}))
+
+	// The first seen, when tied
+	assert.Equal("fr", httphandler.Spoken([]*schema.Segment{segment("fr", 0, 2), segment("en", 2, 4)}))
+}
 
 // taskEvent reads a stream until its task's event, and returns the task
 func taskEvent(t *testing.T, r io.Reader) schema.Task {

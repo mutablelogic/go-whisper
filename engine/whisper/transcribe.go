@@ -59,7 +59,11 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 		return httpresponse.ErrConflict.With("model is unloaded")
 	}
 
-	// Parameters and state
+	// Parameters, windows and state
+	opts, err := m.opts.For(req.Window, req.Gap)
+	if err != nil {
+		return err
+	}
 	params, err := m.params(req, translate, diarize)
 	if err != nil {
 		return err
@@ -108,7 +112,7 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 	})
 
 	// Run the model on each window of the audio, as it's read
-	err = m.opts.Windows(ctx, r, sys.SampleRate, func(start time.Duration, samples []float32) (err error) {
+	err = opts.Windows(ctx, r, sys.SampleRate, func(start time.Duration, samples []float32) (err error) {
 		duration := time.Duration(len(samples)) * time.Second / sys.SampleRate
 		_, endSpan := otel.StartSpan(m.opts.Tracer(), ctx, "whisper.Window",
 			attribute.String("start", start.String()),

@@ -3,6 +3,7 @@ package schema_test
 import (
 	"net/url"
 	"testing"
+	"time"
 
 	// Packages
 	jsonschema "github.com/mutablelogic/go-server/pkg/jsonschema"
@@ -26,6 +27,8 @@ func Test_Query_001(t *testing.T) {
 		"language":    {"fr"},
 		"diarize":     {"false"},
 	}, schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: "tiny", Prompt: &prompt, Temperature: &temperature, Language: &language}, Diarize: &diarize}.Query())
+	window, gap := 10*time.Second, 500*time.Millisecond
+	assert.Equal(url.Values{"model": {"tiny"}, "window": {"10s"}, "gap": {"500ms"}}, schema.TranslateRequest{Model: "tiny", Window: &window, Gap: &gap}.Query())
 }
 
 func Test_Timestamp_001(t *testing.T) {

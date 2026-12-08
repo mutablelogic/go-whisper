@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gowhisper dictation</title>
+<!--
+  A test page which dictates into gowhisper's live transcription WebSocket.
+  The microphone needs localhost or HTTPS, and the server needs to allow
+  the page's origin. For example:
+
+    gowhisper run --http.origin=http://localhost:8085
+    python3 -m http.server 8085 --directory etc
+
+  then open http://localhost:8085/dictate.html
+-->
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  fieldset { border: 1px solid #ccc; border-radius: 6px; display: grid; grid-template-columns: 7rem 1fr; gap: .5rem 1rem; align-items: center; }
+  input, select, button { font: inherit; padding: .3rem .5rem; }
+  button { min-width: 8rem; margin: 1rem .5rem 1rem 0; cursor: pointer; }
+  #text { min-height: 10rem; border: 1px solid #ccc; border-radius: 6px; padding: 1rem; white-space: pre-wrap; }
+  #text .segment:hover { background: #eef; }
+  #status { color: #666; font-size: .9rem; }
+  #level { width: 8rem; height: .6rem; vertical-align: middle; }
+  .error { color: #b00; }
+</style>
+</head>
+<body>
+<h1>Dictation</h1>
+<fieldset>
+  <label for="server">Server</label>
+  <input id="server" value="http://localhost:8084/api">
+  <label for="model">Model</label>
+  <input id="model" list="models">
+  <datalist id="models"></datalist>
+  <label for="task">Task</label>
+  <select id="task"><option>transcribe</option><option>translate</option></select>
+  <label for="language">Language</label>
+  <input id="language" placeholder="auto">
+</fieldset>
+<button id="start">Start</button><button id="stop" disabled>Stop</button>
+<meter id="level" max="1"></meter>
+<p id="status">Ready.</p>
+<div id="text"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const SAMPLE_RATE = 16000;
+
+// Converts the microphone to mono signed 16-bit samples at 16 kHz, by
+// averaging the samples in each output sample, and posts them a tenth of a
+// second at a time, with the level
+const worklet = `
+class PCM16 extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.ratio = sampleRate / ${SAMPLE_RATE};
+    this.t = 0; this.sum = 0; this.count = 0; this.peak = 0;
+    this.out = new Int16Array(${SAMPLE_RATE / 10}); this.n = 0;
+  }
+  process(inputs) {
+    const input = inputs[0][0];
+    if (!input) return true;
+    for (const s of input) {
+      this.sum += s; this.count++;
+      if (++this.t >= this.ratio) {
+        this.t -= this.ratio;
+        const v = Math.max(-1, Math.min(1, this.sum / this.count));
+        this.sum = 0; this.count = 0;
+        this.peak = Math.max(this.peak, Math.abs(v));
+        this.out[this.n++] = v < 0 ? v * 0x8000 : v * 0x7fff;
+        if (this.n === this.out.length) {
+          this.port.postMessage({ samples: this.out.buffer, peak: this.peak }, [this.out.buffer]);
+          this.out = new Int16Array(${SAMPLE_RATE / 10}); this.n = 0; this.peak = 0;
+        }
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('pcm16', PCM16);`;
+
+let ws, audio, stream, started;
+
+function status(text, error) {
+  $('status').textContent = text;
+  $('status').className = error ? 'error' : '';
+}
+
+// Lists the models which are pulled, and can do the task, and chooses the
+// first unless one of them is chosen
+async function models() {
+  try {
+    const response = await fetch($('server').value.replace(/\/$/, '') + '/model');
+    const list = await response.json();
+    const pulled = (list.body || []).filter(m => m.pulled_at && (m.capabilities || []).includes($('task').value));
+    $('models').replaceChildren(...pulled.map(m => new Option(m.id + ' (' + m.owned_by + ')', m.id)));
+    if (pulled.length && !pulled.some(m => m.id === $('model').value)) $('model').value = pulled[0].id;
+    if (!pulled.length) status('No model which can ' + $('task').value + ' is pulled.', true);
+  } catch (err) {
+    status('Can\'t list the models: ' + err.message, true);
+  }
+}
+
+async function start() {
+  $('start').disabled = true;
+  const query = new URLSearchParams({ model: $('model').value.trim() });
+  if ($('language').value.trim()) query.set('language', $('language').value.trim());
+  const url = $('server').value.replace(/\/$/, '').replace(/^http/, 'ws') + '/' + $('task').value + '?' + query;
+
+  // The microphone, at the browser's own sample rate
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch (err) {
+    status('No microphone: ' + err.message, true);
+    $('start').disabled = false;
+    return;
+  }
+  audio = new AudioContext();
+  await audio.audioWorklet.addModule(URL.createObjectURL(new Blob([worklet], { type: 'text/javascript' })));
+  const node = new AudioWorkletNode(audio, 'pcm16');
+  audio.createMediaStreamSource(stream).connect(node);
+
+  ws = new WebSocket(url);
+  ws.binaryType = 'arraybuffer';
+  node.port.onmessage = ({ data }) => {
+    $('level').value = data.peak;
+    if (ws.readyState === WebSocket.OPEN && audio) ws.send(data.samples);
+  };
+  ws.onopen = () => {
+    started = performance.now();
+    status('Listening: text appears when you pause.');
+    $('stop').disabled = false;
+  };
+  ws.onmessage = ({ data }) => {
+    const { event, data: body } = JSON.parse(data);
+    switch (event) {
+      case 'task':
+        status('Listening, as task ' + body.id + ': text appears when you pause.');
+        break;
+      case 'segment': {
+        const span = document.createElement('span');
+        span.className = 'segment';
+        span.textContent = body.text;
+        const lag = ((performance.now() - started) / 1000 - body.end).toFixed(1);
+        span.title = body.start.toFixed(1) + 's to ' + body.end.toFixed(1) + 's, ' + lag + 's behind' + (body.language ? ', ' + body.language : '');
+        $('text').append(span);
+        break;
+      }
+      case 'done':
+        status('Done: ' + body.duration.toFixed(1) + 's' + (body.language ? ', ' + body.language : '') + '.');
+        break;
+      case 'error':
+        status(body.reason || 'Error ' + body.code, true);
+        break;
+    }
+  };
+  ws.onclose = ({ code, reason }) => {
+    if (code !== 1000 && code !== 1005) status('Closed: ' + code + (reason ? ' ' + reason : ''), true);
+    finish();
+  };
+}
+
+// Stops the microphone, and ends the audio, so the last segment is sent
+function stop() {
+  $('stop').disabled = true;
+  stopAudio();
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(new ArrayBuffer(0));
+    status('Finishing…');
+  }
+}
+
+function stopAudio() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (audio) audio.close();
+  stream = audio = null;
+  $('level').value = 0;
+}
+
+function finish() {
+  stopAudio();
+  ws = null;
+  $('start').disabled = false;
+  $('stop').disabled = true;
+}
+
+$('start').onclick = start;
+$('stop').onclick = stop;
+$('server').onchange = $('task').onchange = models;
+models();
+</script>
+</body>
+</html>

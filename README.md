@@ -7,7 +7,7 @@ A speech-to-text and translation server for [whisper.cpp](https://github.com/gge
 
 ## Features
 
-- **HTTP API**: pull models from Hugging Face, transcribe and translate audio as it's uploaded, with results as JSON or a stream of segments
+- **HTTP API**: pull models from Hugging Face, transcribe and translate audio as it's uploaded, or live over a WebSocket, with results as JSON or a stream of segments
 - **Tasks**: each transcription is a task, whose record is kept
 - **Docker**: one image picks CUDA, Vulkan or the CPU at runtime
 - **GPU Support**: CUDA, Vulkan, and Metal (macOS)

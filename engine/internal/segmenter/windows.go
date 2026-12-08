@@ -43,7 +43,9 @@ type readSeekErr struct {
 // into mono samples at the sample rate, cuts it at pauses, and calls fn
 // with each window of the pieces between them, as the audio is read. A
 // window is at most the window option's length, and a gap of silence ends
-// it, and isn't passed to fn.
+// it, and isn't passed to fn. When the gap is no longer than the pause, a
+// window ends once the pause has lasted it, rather than when the silence
+// ends, so live audio's text doesn't wait for the speaker to start again.
 //
 // Returns fn's error as it is, or the context's error, or ErrBadRequest
 // when the audio can't be read or decoded.
@@ -91,6 +93,14 @@ func (o *Opts) Windows(ctx context.Context, r io.Reader, sampleRate int, fn Wind
 		}
 		// The samples are only valid during the callback
 		window.samples = append(window.samples, s.Samples...)
+
+		// Speech shorter than a window ended at a pause, which has lasted
+		// the pause so far. The silence comes when it ends, which for live
+		// audio is when the speaker starts again, so when the pause is a
+		// gap already, the window runs now.
+		if !silence && s.Duration < o.window && o.gap <= o.pause {
+			return run()
+		}
 		return nil
 	})
 	switch {

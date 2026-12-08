@@ -37,11 +37,27 @@ Transcribe audio, and return the transcription: its `text`, `language`, `duratio
 
 - The audio is the body, with `model` and the other values in the query, or a `multipart/form-data` file, after the values.
 - The values are `model`, and optionally `language`, a two-letter code which is detected when it isn't given, `prompt`, `temperature` and `diarize`.
+- `window` and `gap`, such as `10s` and `500ms`, replace the server's: the longest audio the model runs on at once, and the shortest silence which ends a window, so its text is returned.
 - The audio is transcribed as it's uploaded.
 - With `Accept: text/event-stream`, the response is a `task` event with the task, then a `segment` event for each segment, then `done` with the transcription, without its segments, or `error` with the error response.
 - Closing the request cancels the task.
 - Returns 400 if the request is invalid, the model can't transcribe, or the audio can't be read or decoded, or 404 if no engine has the model.
 
+### GET /transcribe
+
+Transcribe live audio over a WebSocket, as `POST /transcribe` transcribes an upload.
+
+- The values are in the query, as they are for `POST /transcribe`.
+- The client sends binary messages of audio: mono signed 16-bit little-endian samples at 16 kHz. An empty one ends the audio.
+- The server sends JSON text messages of the same events as the POST's stream: `{"event": "task", "data": ...}`, then `segment`, then `done` or `error`.
+- A segment is sent when a pause, or the window's length, ends it. The window is 10s and the gap 500ms, unless the query sets them.
+- The server closes the connection after `done`, or with 4000 plus the error's status, such as 4404 if no engine has the model.
+- Closing the connection before the audio ends cancels the task.
+
 ### POST /translate
 
 Translate audio into English, as `/transcribe` transcribes it. The values are `model`, and optionally `language`, which is the language of the audio, `prompt` and `temperature`. Returns 400 if the request is invalid, or the model can't translate, or 404 if no engine has the model.
+
+### GET /translate
+
+Translate live audio into English over a WebSocket, as `GET /transcribe` transcribes it, with the values of `POST /translate`.

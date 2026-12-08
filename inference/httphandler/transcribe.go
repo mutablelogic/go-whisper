@@ -29,9 +29,14 @@ import (
 type transcription struct {
 	manager *inference.Manager
 	kind    schema.Capability
-	stream  *httpresponse.TextStream // Nil unless the response is a stream
-	rc      *http.ResponseController // Interrupts reading the audio
+	events  events // Nil unless the response is a stream of events
 	result  *schema.Transcription
+}
+
+// events is where a transcription's events are written: a text/event-stream
+// response, or a WebSocket
+type events interface {
+	Write(name string, data ...any)
 }
 
 // body is the audio, whose reads are interrupted when its task is
@@ -77,7 +82,11 @@ func transcriptionHandler(ctx context.Context, manager *inference.Manager, route
 
 			// The audio is the request's body, or the file in its form, with
 			// the request's values in the query, or the form before the file
-			t := &transcription{manager: manager, kind: kind, stream: stream, rc: http.NewResponseController(w)}
+			t := &transcription{manager: manager, kind: kind}
+			if stream != nil {
+				t.events = stream
+			}
+			rc := http.NewResponseController(w)
 			files := 0
 			_, err = httprequest.Binary(r, func(_ string, values url.Values, file types.File) error {
 				if files++; files > 1 {
@@ -87,7 +96,7 @@ func transcriptionHandler(ctx context.Context, manager *inference.Manager, route
 				for key, value := range values {
 					query[key] = value
 				}
-				return t.run(r.Context(), query, file)
+				return t.run(r.Context(), query, &body{file.Body, rc})
 			})
 			if err == nil && files == 0 {
 				err = httpresponse.ErrBadRequest.With("no audio")
@@ -117,13 +126,22 @@ func transcriptionHandler(ctx context.Context, manager *inference.Manager, route
 			op.ErrorResponse(http.StatusBadRequest, "Invalid request, or the model can't "+path)
 			op.ErrorResponse(http.StatusNotFound, "No engine has the model")
 		})
+
+		// GET, which upgrades to a WebSocket for live audio
+		item.Get(httpresponse.NewWebSocketHandler(liveHandler(manager, kind)).ServeHTTP, func(op httprequest.PathOperation) {
+			op.Summary(summary + " live audio")
+			op.Description(documentation.Section(3, "GET /"+path).Body)
+			op.Query(request)
+			op.WebSocketResponse("Audio in, and the task, each segment, then the transcription out")
+			op.ErrorResponse(http.StatusBadRequest, "Not a WebSocket request")
+		})
 	})
 }
 
 // run runs the task with the audio, until it finishes, and sets the result.
 // When the request is cancelled, so is the task, which has finished with
 // the audio when run returns.
-func (t *transcription) run(ctx context.Context, query url.Values, file types.File) error {
+func (t *transcription) run(ctx context.Context, query url.Values, audio io.Reader) error {
 	// Segments wait for the task's event, as the task can start before
 	// Transcribe or Translate returns
 	started := make(chan struct{})
@@ -133,8 +151,8 @@ func (t *transcription) run(ctx context.Context, query url.Values, file types.Fi
 	fn := func(segment *schema.Segment) error {
 		<-started
 		segments = append(segments, segment)
-		if t.stream != nil {
-			t.stream.Write(schema.EventSegment, segment)
+		if t.events != nil {
+			t.events.Write(schema.EventSegment, segment)
 		}
 		return nil
 	}
@@ -152,7 +170,7 @@ func (t *transcription) run(ctx context.Context, query url.Values, file types.Fi
 			language = *req.Language
 		}
 		var err error
-		if task, err = t.manager.Transcribe(ctx, &body{file.Body, t.rc}, req, fn); err != nil {
+		if task, err = t.manager.Transcribe(ctx, audio, req, fn); err != nil {
 			return err
 		}
 	default:
@@ -162,12 +180,12 @@ func (t *transcription) run(ctx context.Context, query url.Values, file types.Fi
 		}
 		language = "en"
 		var err error
-		if task, err = t.manager.Translate(ctx, &body{file.Body, t.rc}, req, fn); err != nil {
+		if task, err = t.manager.Translate(ctx, audio, req, fn); err != nil {
 			return err
 		}
 	}
-	if t.stream != nil {
-		t.stream.Write(schema.EventTask, task)
+	if t.events != nil {
+		t.events.Write(schema.EventTask, task)
 	}
 	start()
 
