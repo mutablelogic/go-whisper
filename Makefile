@@ -24,6 +24,11 @@ CUDAML := third_party/docker-cudaml
 export PKG_CONFIG_PATH := $(PREFIX)/lib/pkgconfig
 LIBS_PC := $(PREFIX)/lib/pkgconfig/whisper.pc
 FFMPEG_PC := $(PREFIX)/lib/pkgconfig/libavcodec.pc
+LIBFVAD_PC := $(PREFIX)/lib/pkgconfig/libfvad.pc
+# The libraries' targets, when they aren't installed. They're one graph, so
+# the submodules are checked out once with -j
+LIBS_DEP = $(if $(wildcard $(LIBS_PC)),,libs) \
+	$(if $(and $(wildcard $(FFMPEG_PC)),$(wildcard $(LIBFVAD_PC))),,libffmpeg)
 ifeq ($(OS),linux)
 export CGO_LDFLAGS := $(CGO_LDFLAGS) -Wl,-rpath,$(PREFIX)/lib
 endif
@@ -47,7 +52,7 @@ all: gowhisper
 # BUILD
 
 # Make gowhisper (includes server run command)
-gowhisper: go-dep $(LIBS_PC) $(FFMPEG_PC)
+gowhisper: go-dep $(LIBS_DEP)
 	@echo "Building gowhisper"
 	@CGO_LDFLAGS_ALLOW="-(W|D).*" ${GO} build ${BUILD_FLAGS} -o ${BUILD_DIR}/gowhisper ./cmd/gowhisper
 
@@ -68,9 +73,6 @@ libs: submodule
 	@$(MAKE) -C $(CUDAML) ggml whisper PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
 	@$(MAKE) -C $(CUDAML) install PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
 
-$(LIBS_PC):
-	@$(MAKE) libs
-
 # Build FFmpeg, and libfvad, which the segmenter detects speech with, and
 # install them to PREFIX
 libffmpeg: submodule
@@ -78,14 +80,11 @@ libffmpeg: submodule
 	@install -d $(BUILD_DIR) $(PREFIX)
 	@BUILD_DIR=$(abspath $(BUILD_DIR)) PREFIX=$(PREFIX) $(MAKE) -C third_party/go-media ffmpeg libfvad
 
-$(FFMPEG_PC):
-	@$(MAKE) libffmpeg
-
 #####################################################################
 # TEST
 
 # Test the packages
-test: go-dep $(LIBS_PC) $(FFMPEG_PC)
+test: go-dep $(LIBS_DEP)
 	@echo "Running tests"
 	@${GO} test ${TEST_FLAGS} ./cmd/... ./pkg/... ./sys/...
 

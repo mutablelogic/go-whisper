@@ -63,3 +63,4 @@ VOLUME ["/data"]
 EXPOSE 8081
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["gowhisper"]
+CMD ["run"]
