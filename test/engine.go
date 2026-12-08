@@ -187,9 +187,9 @@ func (t *translator) Translate(ctx context.Context, r io.Reader, req schema.Tran
 	return lines(ctx, r, "en", strings.ToUpper, partial(req), fn)
 }
 
-// partial returns whether a request asks for partial text, with a step
+// partial returns whether a request has partial text, as its audio is live
 func partial(req schema.TranslateRequest) bool {
-	return req.Step != nil && *req.Step > 0
+	return req.Live
 }
 
 ///////////////////////////////////////////////////////////////////////////////

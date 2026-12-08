@@ -66,7 +66,9 @@ Docker images [are available](https://github.com/orgs/mutablelogic/packages?repo
 | `--[no-]whisper` | Load whisper.cpp's models | on |
 | `--[no-]parakeet` | Load Parakeet's models | on |
 | `--vad` | Voice activity detection, which decides audio isn't speech: `none`, `quality`, `low-bitrate`, `aggressive` or `very-aggressive` | `none` |
-| `--window` | The longest audio a model runs on at once, cut at a pause, 1s to 30m | `5m` |
+| `--segment-max` | The longest audio a model runs on at once, cut at a pause, 1s to 30m | `5m` |
+| `--segment-live` | How often live audio being spoken is transcribed for partial text, or `0` for never | `1s` |
+| `--gap` | The shortest silence which ends a segment, so its text is returned | `1s` |
 | `--task-retention` | How long a finished task's record is kept, or `0` to keep them | `24h` |
 | `--task-concurrency` | How many tasks, such as transcriptions, run at once; the rest are queued, in turn, or `0` for no limit | `1` |
 | `--debug` | Debug logging | |

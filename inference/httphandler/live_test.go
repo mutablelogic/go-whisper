@@ -191,29 +191,18 @@ func liveNames(events []liveEvent) []string {
 }
 
 func Test_Live_007(t *testing.T) {
-	// Live audio has a short window and gap, unless the query sets them
+	// Live audio is marked live, so it has partial text before each
+	// segment, which isn't in the result
 	assert := assert.New(t)
 	server := newServer(t)
-	for _, path := range []string{"/api/transcribe?model=one", "/api/transcribe?model=one&window=20s&gap=300ms"} {
-		conn := dialLive(t, server.URL+path)
-		sendAudio(t, conn, "hello\n", "")
-		_, code := readLive(t, conn)
-		assert.Equal(websocket.StatusNormalClosure, code, path)
+	conn := dialLive(t, server.URL+"/api/transcribe?model=one")
+	sendAudio(t, conn, "hello\nworld\n", "")
+	events, code := readLive(t, conn)
+	assert.Equal(websocket.StatusNormalClosure, code)
+	if requests := server.engine.Requests(); assert.Len(requests, 1) {
+		assert.True(requests[0].(schema.TranscribeRequest).Live)
 	}
-	requests := server.engine.Requests()
-	if assert.Len(requests, 2) {
-		got := map[time.Duration]time.Duration{}
-		for _, r := range requests {
-			req := r.(schema.TranscribeRequest)
-			if assert.NotNil(req.Window) && assert.NotNil(req.Gap) {
-				got[*req.Window] = *req.Gap
-			}
-			if assert.NotNil(req.Step) {
-				assert.Equal(time.Second, *req.Step)
-			}
-		}
-		assert.Equal(map[time.Duration]time.Duration{10 * time.Second: 500 * time.Millisecond, 20 * time.Second: 300 * time.Millisecond}, got)
-	}
+	assert.Equal([]string{schema.EventTask, schema.EventPartial, schema.EventSegment, schema.EventPartial, schema.EventSegment, schema.EventDone}, liveNames(events))
 }
 
 func Test_Live_008(t *testing.T) {

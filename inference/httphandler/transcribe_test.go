@@ -308,20 +308,14 @@ func Test_Transcribe_010(t *testing.T) {
 }
 
 func Test_Transcribe_011(t *testing.T) {
-	// With a step, a stream has partial text before each segment, which
-	// isn't in the result
+	// An upload isn't live, so its stream has no partial text
 	assert := assert.New(t)
 	server := newServer(t)
-	status, body := do(t, http.MethodPost, server.URL+"/api/transcribe?model=one&step=1s", "audio/wav", strings.NewReader("hello\nworld\n"), "Accept", "text/event-stream")
+	status, body := do(t, http.MethodPost, server.URL+"/api/transcribe?model=one", "audio/wav", strings.NewReader("hello\nworld\n"), "Accept", "text/event-stream")
 	if assert.Equal(http.StatusOK, status, string(body)) {
-		assert.Equal([]string{schema.EventTask, schema.EventPartial, schema.EventSegment, schema.EventPartial, schema.EventSegment, schema.EventDone}, names(events(t, body)))
+		assert.Equal([]string{schema.EventTask, schema.EventSegment, schema.EventSegment, schema.EventDone}, names(events(t, body)))
 	}
-	status, body = do(t, http.MethodPost, server.URL+"/api/transcribe?model=one&step=1s", "audio/wav", strings.NewReader("hello\nworld\n"))
-	if assert.Equal(http.StatusOK, status, string(body)) {
-		result := decode[schema.Transcription](t, body)
-		assert.Equal("hello world", result.Text)
-		if assert.Len(result.Segments, 2) {
-			assert.False(result.Segments[0].Partial)
-		}
+	if requests := server.engine.Requests(); assert.Len(requests, 1) {
+		assert.False(requests[0].(schema.TranscribeRequest).Live)
 	}
 }

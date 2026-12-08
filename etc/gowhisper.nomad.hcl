@@ -14,7 +14,7 @@
 #   docker_runtime     - string: Docker runtime (optional)
 #   docker_user        - string: Docker registry username (optional)
 #   docker_token       - string: Docker registry access token (optional)
-#   whisper            - object: Whisper configuration (vad, window)
+#   whisper            - object: Whisper configuration (vad, segment_max, segment_live, gap)
 #   task_retention     - string: How long a finished task's record is kept, or 0 to keep them (default "24h")
 #   otel_endpoint      - string: OTEL exporter endpoint (optional)
 #   debug              - bool: Enable debug output (default false)
@@ -112,14 +112,18 @@ variable "data" {
 }
 
 variable "whisper" {
-  description = "Whisper configuration: voice activity detection (none, quality, low-bitrate, aggressive, very-aggressive) and the longest audio it runs on at once"
+  description = "Whisper configuration: voice activity detection (none, quality, low-bitrate, aggressive, very-aggressive) the longest audio it runs on at once, how often live audio has partial text, and the silence which ends a segment"
   type = object({
-    vad    = string
-    window = string
+    vad          = string
+    segment_max  = string
+    segment_live = string
+    gap          = string
   })
   default = {
-    vad    = "none"
-    window = "5m"
+    vad          = "none"
+    segment_max  = "5m"
+    segment_live = "1s"
+    gap          = "1s"
   }
 }
 
@@ -214,7 +218,7 @@ job "gowhisper" {
         args = concat(
           ["run"],
           var.debug ? ["--debug"] : [],
-          ["--vad", var.whisper.vad, "--window", var.whisper.window],
+          ["--vad", var.whisper.vad, "--segment-max", var.whisper.segment_max, "--segment-live", var.whisper.segment_live, "--gap", var.whisper.gap],
           ["--task-retention", var.task_retention],
         )
       }

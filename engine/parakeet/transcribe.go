@@ -54,10 +54,7 @@ func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.Transcri
 		return httpresponse.ErrBadRequest.With("model can't diarize")
 	}
 
-	opts, err := m.opts.For(req.Window, req.Gap, req.Step)
-	if err != nil {
-		return err
-	}
+	opts := m.opts.For(req.Live)
 
 	m.mu.RLock()
 	defer m.mu.RUnlock()

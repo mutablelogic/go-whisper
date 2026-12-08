@@ -20,18 +20,23 @@ const sampleRate = 16000
 func Test_Windows_001(t *testing.T) {
 	// When the gap is the pause, a window runs once the pause has lasted
 	// it, before the silence ends; with a longer gap, it waits for the
-	// silence to end, here at the end of the audio
+	// silence to end, here at the end of the audio, unless the audio is
+	// live, which is cut each step, so the silence is seen as a gap
 	for _, test := range []struct {
+		name string
 		gap  time.Duration
+		live bool
 		soon bool
 	}{
-		{500 * time.Millisecond, true},
-		{time.Second, false},
+		{"pause", 500 * time.Millisecond, false, true},
+		{"gap", time.Second, false, false},
+		{"live", time.Second, true, true},
 	} {
-		t.Run(test.gap.String(), func(t *testing.T) {
+		t.Run(test.name, func(t *testing.T) {
 			assert := assert.New(t)
-			opts, err := segmenter.Apply(segmenter.WithSilence(500*time.Millisecond, test.gap, 0))
+			opts, err := segmenter.Apply(segmenter.WithSilence(500*time.Millisecond, test.gap, 0), segmenter.WithLive(time.Second))
 			require.NoError(t, err)
+			opts = opts.For(test.live)
 
 			// A second of tone, between silences, and the audio stays open.
 			// The silence before it is longer than the 64 KB which go-media
@@ -49,7 +54,7 @@ func Test_Windows_001(t *testing.T) {
 				done <- opts.Windows(context.Background(), r, sampleRate, func(start time.Duration, samples []float32) error {
 					windows <- time.Duration(len(samples)) * time.Second / sampleRate
 					return nil
-				}, nil)
+				}, func(time.Duration, []float32) error { return nil })
 			}()
 
 			select {
@@ -100,7 +105,7 @@ func tone(d time.Duration, hz float64) []byte {
 }
 
 func Test_Windows_002(t *testing.T) {
-	// With a step, partial is called with the window so far, each step
+	// With a live step, partial is called with the window so far, each step
 	// while it's spoken, at most half the time, and the window runs at the
 	// pause; without one, it isn't called
 	for _, test := range []struct {
@@ -116,11 +121,9 @@ func Test_Windows_002(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			assert := assert.New(t)
-			opts, err := segmenter.Apply(segmenter.WithSilence(500*time.Millisecond, 500*time.Millisecond, 0))
+			opts, err := segmenter.Apply(segmenter.WithSilence(500*time.Millisecond, 500*time.Millisecond, 0), segmenter.WithLive(test.step))
 			require.NoError(t, err)
-			ptr := func(d time.Duration) *time.Duration { return &d }
-			opts, err = opts.For(nil, nil, ptr(test.step))
-			require.NoError(t, err)
+			opts = opts.For(true)
 
 			// Four seconds of tone, then silence
 			data := append(wavHeader(), tone(4*time.Second, 440)...)

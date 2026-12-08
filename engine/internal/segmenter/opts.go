@@ -27,6 +27,7 @@ type Opts struct {
 	window    time.Duration // The longest audio the model runs on at once
 	pause     time.Duration // The shortest pause audio is cut at
 	gap       time.Duration // The shortest silence which isn't transcribed
+	live      time.Duration // The step of live audio, or zero for none
 	step      time.Duration // How often a window being spoken is run for partial text, or zero for never
 	threshold float64       // RMS energy below which audio is silence, zero for the default
 	vad       VAD           // Voice activity detection, or VADNone
@@ -45,6 +46,10 @@ const (
 
 	DefaultPause = 500 * time.Millisecond
 	DefaultGap   = time.Second
+
+	// How often the window of live audio being spoken is run for its
+	// partial text, by default
+	DefaultLive = time.Second
 
 	// The default threshold without voice activity detection. With it,
 	// there's no threshold by default.
@@ -75,6 +80,7 @@ func Apply(opt ...Opt) (*Opts, error) {
 		window: DefaultWindow,
 		pause:  DefaultPause,
 		gap:    DefaultGap,
+		live:   DefaultLive,
 	}
 	for _, fn := range opt {
 		if err := fn(o); err != nil {
@@ -83,6 +89,9 @@ func Apply(opt ...Opt) (*Opts, error) {
 	}
 	if o.gap < o.pause {
 		return nil, httpresponse.ErrBadRequest.Withf("gap %v is shorter than the pause %v", o.gap, o.pause)
+	}
+	if o.live > o.window {
+		return nil, httpresponse.ErrBadRequest.Withf("live step %v is longer than the window %v", o.live, o.window)
 	}
 	return o, nil
 }
@@ -132,32 +141,29 @@ func WithSilence(pause, gap time.Duration, threshold float64) Opt {
 	}
 }
 
-// For returns the options for a request, with its window, gap and step
-// when they aren't nil, as WithWindow and WithSilence set them. A gap
-// shorter than the pause shortens the pause too, so the gap can end a
-// window. A step, when it isn't zero, is how often a window being spoken
-// is run for partial text.
-func (o *Opts) For(window, gap, step *time.Duration) (*Opts, error) {
+// For returns the options for audio, which is live or not. Live audio is
+// cut into steps of the live option, so the window being spoken is run each
+// step for its partial text.
+func (o *Opts) For(live bool) *Opts {
 	opts := *o
-	if window != nil {
-		if err := WithWindow(*window)(&opts); err != nil {
-			return nil, err
-		}
+	opts.step = 0
+	if live {
+		opts.step = o.live
 	}
-	if gap != nil {
-		if *gap < minPause {
-			return nil, httpresponse.ErrBadRequest.Withf("gap must be at least %v, got %v", minPause, *gap)
+	return &opts
+}
+
+// WithLive sets the step of live audio: how often the window being spoken
+// is run for its partial text, or zero for never. It's at least 250ms, and
+// DefaultLive by default.
+func WithLive(d time.Duration) Opt {
+	return func(o *Opts) error {
+		if d != 0 && d < minStep {
+			return httpresponse.ErrBadRequest.Withf("live step must be zero, or at least %v, got %v", minStep, d)
 		}
-		opts.gap = *gap
-		opts.pause = min(opts.pause, *gap)
+		o.live = d
+		return nil
 	}
-	if step != nil {
-		if *step != 0 && (*step < minStep || *step > opts.window) {
-			return nil, httpresponse.ErrBadRequest.Withf("step must be zero, or between %v and the window %v, got %v", minStep, opts.window, *step)
-		}
-		opts.step = *step
-	}
-	return &opts, nil
 }
 
 // WithTracer sets the tracer of an engine's and its models' methods, with a

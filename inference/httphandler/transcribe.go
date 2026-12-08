@@ -30,6 +30,7 @@ type transcription struct {
 	manager *inference.Manager
 	kind    schema.Capability
 	events  events // Nil unless the response is a stream of events
+	live    bool   // The audio is live, so partial text is returned as it's spoken
 	result  *schema.Transcription
 }
 
@@ -173,6 +174,7 @@ func (t *transcription) run(ctx context.Context, query url.Values, audio io.Read
 		if err := httprequest.Query(query, &req); err != nil {
 			return httpresponse.ErrBadRequest.With(err.Error())
 		}
+		req.Live = t.live
 		if req.Language != nil {
 			language = *req.Language
 		}
@@ -185,6 +187,7 @@ func (t *transcription) run(ctx context.Context, query url.Values, audio io.Read
 		if err := httprequest.Query(query, &req); err != nil {
 			return httpresponse.ErrBadRequest.With(err.Error())
 		}
+		req.Live = t.live
 		language = "en"
 		var err error
 		if task, err = t.manager.Translate(ctx, audio, req, fn); err != nil {

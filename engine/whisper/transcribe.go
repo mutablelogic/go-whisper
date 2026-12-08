@@ -60,10 +60,7 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 	}
 
 	// Parameters, windows and state
-	opts, err := m.opts.For(req.Window, req.Gap, req.Step)
-	if err != nil {
-		return err
-	}
+	opts := m.opts.For(req.Live)
 	params, err := m.params(req, translate, diarize)
 	if err != nil {
 		return err

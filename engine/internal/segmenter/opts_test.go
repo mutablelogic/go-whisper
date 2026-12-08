@@ -33,45 +33,31 @@ func Test_Opts_001(t *testing.T) {
 }
 
 func Test_Opts_002(t *testing.T) {
-	// A request's window and gap replace the options', and a gap shorter
-	// than the pause shortens it
+	// Live audio is cut each live step, and uploads aren't
 	assert := assert.New(t)
 	opts, err := segmenter.Apply(segmenter.WithWindow(time.Minute))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	ptr := func(d time.Duration) *time.Duration { return &d }
+	assert.Equal(time.Duration(0), segmenter.Step(opts.For(false)))
+	assert.Equal(segmenter.DefaultLive, segmenter.Step(opts.For(true)))
+	window, pause, gap := segmenter.Durations(opts.For(true))
+	assert.Equal([]time.Duration{time.Minute, segmenter.DefaultPause, segmenter.DefaultGap}, []time.Duration{window, pause, gap})
 
-	same, err := opts.For(nil, nil, nil)
+	// Without a live step, live audio has no partial text
+	none, err := segmenter.Apply(segmenter.WithLive(0))
 	if assert.NoError(err) {
-		window, pause, gap := segmenter.Durations(same)
-		assert.Equal([]time.Duration{time.Minute, segmenter.DefaultPause, segmenter.DefaultGap}, []time.Duration{window, pause, gap})
+		assert.Equal(time.Duration(0), segmenter.Step(none.For(true)))
 	}
-	live, err := opts.For(ptr(10*time.Second), ptr(300*time.Millisecond), nil)
-	if assert.NoError(err) {
-		window, pause, gap := segmenter.Durations(live)
-		assert.Equal([]time.Duration{10 * time.Second, 300 * time.Millisecond, 300 * time.Millisecond}, []time.Duration{window, pause, gap})
-	}
-	longer, err := opts.For(nil, ptr(2*time.Second), nil)
-	if assert.NoError(err) {
-		_, pause, gap := segmenter.Durations(longer)
-		assert.Equal([]time.Duration{segmenter.DefaultPause, 2 * time.Second}, []time.Duration{pause, gap})
-	}
-
-	// The options themselves are unchanged
-	window, _, gap := segmenter.Durations(opts)
-	assert.Equal([]time.Duration{time.Minute, segmenter.DefaultGap}, []time.Duration{window, gap})
 
 	// Out of range
-	for _, d := range [][3]*time.Duration{
-		{ptr(500 * time.Millisecond), nil, nil},
-		{nil, ptr(50 * time.Millisecond), nil},
-		{nil, nil, ptr(100 * time.Millisecond)},
-		{ptr(5 * time.Second), nil, ptr(10 * time.Second)},
+	for _, opt := range []segmenter.Opt{
+		segmenter.WithLive(100 * time.Millisecond),
+		segmenter.WithLive(-time.Second),
 	} {
-		_, err := opts.For(d[0], d[1], d[2])
+		_, err := segmenter.Apply(opt)
 		assert.ErrorIs(err, httpresponse.ErrBadRequest)
 	}
-	_, err = opts.For(nil, nil, ptr(0))
-	assert.NoError(err)
+	_, err = segmenter.Apply(segmenter.WithWindow(time.Second), segmenter.WithLive(2*time.Second))
+	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 }

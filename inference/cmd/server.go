@@ -28,10 +28,12 @@ import (
 
 // Flags are which engines load models, and how they do it
 type Flags struct {
-	Whisper  bool          `name:"whisper" default:"true" negatable:"" help:"Load whisper.cpp's speech to text models"`
-	Parakeet bool          `name:"parakeet" default:"true" negatable:"" help:"Load Parakeet's speech to text models"`
-	VAD      string        `name:"vad" enum:"none, quality, low-bitrate, aggressive, very-aggressive" default:"none" help:"How readily voice activity detection decides audio isn't speech: ${enum}"`
-	Window   time.Duration `name:"window" default:"5m" help:"The longest audio a model runs on at once, cut at a pause, between 1s and 30m"`
+	Whisper     bool          `name:"whisper" default:"true" negatable:"" help:"Load whisper.cpp's speech to text models"`
+	Parakeet    bool          `name:"parakeet" default:"true" negatable:"" help:"Load Parakeet's speech to text models"`
+	VAD         string        `name:"vad" enum:"none, quality, low-bitrate, aggressive, very-aggressive" default:"none" help:"How readily voice activity detection decides audio isn't speech: ${enum}"`
+	SegmentMax  time.Duration `name:"segment-max" default:"5m" help:"The longest audio a model runs on at once, cut at a pause, between 1s and 30m"`
+	SegmentLive time.Duration `name:"segment-live" default:"1s" help:"How often live audio being spoken is transcribed for its partial text, at least 250ms, or 0 for never"`
+	Gap         time.Duration `name:"gap" default:"1s" help:"The shortest silence which ends a segment, so its text is returned, at least 500ms"`
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -131,14 +133,16 @@ func (flags *Flags) engines(ctx server.Cmd, dir string) ([]gowhisper.Engine, err
 	opts := []whisper.Opt{
 		whisper.WithTracer(ctx.Tracer()),
 		whisper.WithVAD(vad),
-		whisper.WithWindow(flags.Window),
+		whisper.WithWindow(flags.SegmentMax),
+		whisper.WithLive(flags.SegmentLive),
+		whisper.WithSilence(0, flags.Gap, 0),
 	}
 	if flags.Whisper {
 		e, err := whisper.New(dir, opts...)
 		if err != nil {
 			return nil, err
 		}
-		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", e.Name(), "vad", flags.VAD, "window", flags.Window.String())
+		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", e.Name(), "vad", flags.VAD, "segment-max", flags.SegmentMax.String(), "segment-live", flags.SegmentLive.String(), "gap", flags.Gap.String())
 		result = append(result, e)
 	}
 	if flags.Parakeet {
@@ -146,7 +150,7 @@ func (flags *Flags) engines(ctx server.Cmd, dir string) ([]gowhisper.Engine, err
 		if err != nil {
 			return nil, err
 		}
-		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", e.Name(), "vad", flags.VAD, "window", flags.Window.String())
+		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", e.Name(), "vad", flags.VAD, "segment-max", flags.SegmentMax.String(), "segment-live", flags.SegmentLive.String(), "gap", flags.Gap.String())
 		result = append(result, e)
 	}
 	if len(result) == 0 {

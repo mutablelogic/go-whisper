@@ -310,12 +310,11 @@ func joined(segments []*schema.Segment) string {
 }
 
 func Test_Transcribe_006(t *testing.T) {
-	// With a step, there's partial text of a window being spoken, before its
-	// segments, which are as they are without one
+	// Live audio has partial text of a window being spoken, before its
+	// segments, which are as they are without it
 	assert := assert.New(t)
 	model := load(t)
-	step := time.Second
-	segments, err := transcribe(model, open(t, sampleEN), schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Step: &step}})
+	segments, err := transcribe(model, open(t, sampleEN), schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Live: true}})
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
