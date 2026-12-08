@@ -22,6 +22,7 @@ FFmpeg's build needs `nasm` on x86_64.
 - **macOS:** Metal is built in.
 - Override with `GGML_CUDA=ON|OFF` or `GGML_VULKAN=ON|OFF`, for example `make libs GGML_CUDA=OFF`.
 - `make test` runs the tests.
+- `make docker-test` runs them in the image's build stage, as CI does, with the CPU backend.
 
 ## Docker Images
 

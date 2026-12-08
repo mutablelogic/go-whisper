@@ -87,7 +87,7 @@ $(FFMPEG_PC):
 # Test the packages
 test: go-dep $(LIBS_PC) $(FFMPEG_PC)
 	@echo "Running tests"
-	@${GO} test ${TEST_FLAGS} ./pkg/...
+	@${GO} test ${TEST_FLAGS} ./cmd/... ./pkg/... ./sys/...
 
 #####################################################################
 # DOCKER
@@ -104,16 +104,23 @@ GO_VERSION = $(shell sed -n 's/^go //p' go.mod)
 TAG_SUFFIX = $(if $(filter jetson,$(PLATFORM)),jetson-$(ARCH),$(ARCH))
 DOCKER_IMAGE = $(DOCKER_REGISTRY)/go-whisper:$(VERSION)-$(TAG_SUFFIX)
 
-# Build the image, and check gowhisper runs in it, with its libraries
-docker: submodule docker-dep
-	@echo "Build $(DOCKER_IMAGE)"
-	@$(DOCKER) buildx build --platform linux/$(ARCH) --load $(DOCKER_BUILD_FLAGS) \
+DOCKER_BUILD = $(DOCKER) buildx build --platform linux/$(ARCH) $(DOCKER_BUILD_FLAGS) \
 	  --build-arg ML_REGISTRY=$(ML_REGISTRY) \
 	  --build-arg ML_TAG=$(ML_VERSION)-$(TAG_SUFFIX) \
 	  --build-arg GO_VERSION=$(GO_VERSION) \
 	  --build-arg VERSION=$(VERSION) \
-	  -f docker/Dockerfile -t $(DOCKER_IMAGE) .
+	  -f docker/Dockerfile
+
+# Build the image, and check gowhisper runs in it, with its libraries
+docker: submodule docker-dep
+	@echo "Build $(DOCKER_IMAGE)"
+	@$(DOCKER_BUILD) --load -t $(DOCKER_IMAGE) .
 	@$(DOCKER) run --rm $(DOCKER_IMAGE) --help > /dev/null
+
+# Run the tests in the image's build stage
+docker-test: submodule docker-dep
+	@echo "Test in $(ML_REGISTRY)/ml-dev:$(ML_VERSION)-$(TAG_SUFFIX)"
+	@$(DOCKER_BUILD) --progress plain --target test --output type=cacheonly .
 
 docker-push: docker
 	@$(DOCKER) push $(DOCKER_IMAGE)
@@ -121,7 +128,7 @@ docker-push: docker
 #####################################################################
 # THIRD PARTY DEPENDENCIES
 
-.PHONY: all gowhisper gowhisper-client libs libffmpeg test docker docker-push submodule submodule-clean docker-dep cmake-dep git-dep go-dep go-tidy clean
+.PHONY: all gowhisper gowhisper-client libs libffmpeg test docker docker-test docker-push submodule submodule-clean docker-dep cmake-dep git-dep go-dep go-tidy clean
 
 # Submodule checkout, at the pinned commits
 submodule: git-dep

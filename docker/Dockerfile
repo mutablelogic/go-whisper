@@ -26,15 +26,26 @@ ADD https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz /tmp/go.tar.gz
 RUN tar -C /usr/local -xzf /tmp/go.tar.gz && rm /tmp/go.tar.gz
 ENV PATH=/usr/local/go/bin:${PATH} GOTOOLCHAIN=local GOWORK=off
 WORKDIR /src
+# FFmpeg is installed with ggml in /opt/ggml, which ml-dev's pkg-config path has.
+# Its Vulkan is left out, as Ubuntu 24.04's is older than FFmpeg 8.1 accepts.
+# It's built before the source is copied, so it's only built again when
+# go-media changes
+COPY third_party/go-media third_party/go-media
+RUN make -C third_party/go-media ffmpeg libfvad BUILD_DIR=/tmp/build PREFIX=/opt/ggml \
+ && rm -rf /tmp/build
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-# FFmpeg is installed with ggml in /opt/ggml, which ml-dev's pkg-config path has.
-# Its Vulkan is left out, as Ubuntu 24.04's is older than FFmpeg 8.1 accepts
-RUN make -C third_party/go-media ffmpeg libfvad BUILD_DIR=/tmp/build PREFIX=/opt/ggml \
- && rm -rf /tmp/build
-RUN CGO_LDFLAGS_ALLOW="-(W|D).*" go build -ldflags "-s -w -X github.com/mutablelogic/go-whisper/pkg/version.GitTag=${VERSION}" \
+ENV CGO_LDFLAGS_ALLOW="-(W|D).*"
+RUN go build -ldflags "-s -w -X github.com/mutablelogic/go-whisper/pkg/version.GitTag=${VERSION}" \
       -o /out/gowhisper ./cmd/gowhisper
+
+###############################################################################
+# Test, with the CPU backend: the tests download a tiny model, and those of
+# remote services are skipped, without their keys
+
+FROM build AS test
+RUN go test -timeout 20m ./cmd/... ./pkg/... ./sys/...
 
 ###############################################################################
 # Runtime
