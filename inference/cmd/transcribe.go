@@ -28,6 +28,7 @@ type TranslateCmd struct {
 	Language    string   `name:"language" help:"Language of the audio (two-letter code), which is detected when it isn't given."`
 	Prompt      string   `name:"prompt" help:"Text to guide the model's style, such as names."`
 	Temperature *float64 `name:"temperature" help:"Sampling temperature (0-1)."`
+	Format      string   `name:"format" enum:"segments,text,srt,vtt" default:"segments" help:"Print each segment with its times, or the text, or subtitles, in SRT or WebVTT format, whose cues are segments joined to be read, ending where the speaker changes (${enum})."`
 }
 
 type TranscribeCmd struct {
@@ -73,9 +74,16 @@ func (cmd *TranslateCmd) request() schema.TranslateRequest {
 }
 
 // run opens the audio, and calls fn with it, printing each segment as it
-// arrives, or the transcription when debugging
+// arrives, in the format, or the transcription when debugging
 func (cmd *TranslateCmd) run(ctx server.Cmd, span string, fn func(context.Context, *httpclient.Client, io.Reader, httpclient.SegmentFn) (*schema.Transcription, error)) error {
 	debug := ctx.IsDebug()
+	var p printer
+	if !debug {
+		var err error
+		if p, err = newPrinter(stdout, cmd.Format); err != nil {
+			return err
+		}
+	}
 	r, err := open(cmd.Path)
 	if err != nil {
 		return err
@@ -83,19 +91,17 @@ func (cmd *TranslateCmd) run(ctx server.Cmd, span string, fn func(context.Contex
 	defer r.Close()
 	return WithClient(ctx, span, func(ctx context.Context, client *httpclient.Client) error {
 		var segment httpclient.SegmentFn
-		if !debug {
-			segment = func(s *schema.Segment) error {
-				_, err := fmt.Fprintln(stdout, line(s))
-				return err
-			}
+		if p != nil {
+			segment = p.Segment
 		}
 		result, err := fn(ctx, client, r, segment)
 		if err != nil {
 			return err
 		} else if debug {
 			_, err = fmt.Fprintln(stdout, result)
+			return err
 		}
-		return err
+		return p.Close()
 	})
 }
 
