@@ -12,7 +12,7 @@ import (
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	types "github.com/mutablelogic/go-server/pkg/types"
 	gowhisper "github.com/mutablelogic/go-whisper"
-	engine "github.com/mutablelogic/go-whisper/engine"
+	internal "github.com/mutablelogic/go-whisper/engine/internal"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	sys "github.com/mutablelogic/go-whisper/sys/whisper"
 	attribute "go.opentelemetry.io/otel/attribute"
@@ -24,7 +24,7 @@ import (
 // Engine loads whisper.cpp's models, from the files in its directory
 type Engine struct {
 	dir  string
-	opts *engine.Opts
+	opts *internal.Opts
 }
 
 // Model is a whisper.cpp model, loaded into memory. Its transcriptions and
@@ -32,7 +32,7 @@ type Engine struct {
 type Model struct {
 	mu   sync.RWMutex // Held for writing to free the model, for reading to use it
 	ctx  *sys.Context
-	opts *engine.Opts
+	opts *internal.Opts
 }
 
 var _ gowhisper.Engine = (*Engine)(nil)
@@ -44,8 +44,8 @@ var _ gowhisper.Translator = (*Model)(nil)
 
 // New returns the engine, which loads models from the files in dir, with
 // options for how audio is cut into windows, and tracing
-func New(dir string, opt ...engine.Opt) (*Engine, error) {
-	o, err := engine.Apply(opt...)
+func New(dir string, opt ...Opt) (*Engine, error) {
+	o, err := internal.Apply(opt...)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +85,7 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (_ gowhisper.Ins
 		attribute.String("arg.model", types.Stringify(model)),
 	)
 	defer func() { endSpan(err) }()
-	rel, err := engine.File(model)
+	rel, err := internal.File(model)
 	if err != nil {
 		return nil, err
 	}

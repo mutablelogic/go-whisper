@@ -19,7 +19,6 @@ import (
 	wav "github.com/go-audio/wav"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	gowhisper "github.com/mutablelogic/go-whisper"
-	engine "github.com/mutablelogic/go-whisper/engine"
 	parakeet "github.com/mutablelogic/go-whisper/engine/parakeet"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	assert "github.com/stretchr/testify/assert"
@@ -44,7 +43,7 @@ func Test_Engine_001(t *testing.T) {
 	}
 	_, err = parakeet.New(filepath.Join(t.TempDir(), "missing"))
 	assert.Error(err)
-	_, err = parakeet.New(t.TempDir(), engine.WithWindow(time.Millisecond))
+	_, err = parakeet.New(t.TempDir(), parakeet.WithWindow(time.Millisecond))
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 
 	// A model which isn't there isn't loaded

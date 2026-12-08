@@ -1,4 +1,4 @@
-package engine_test
+package internal_test
 
 import (
 	"testing"
@@ -6,7 +6,7 @@ import (
 
 	// Packages
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
-	engine "github.com/mutablelogic/go-whisper/engine"
+	engine "github.com/mutablelogic/go-whisper/engine/internal"
 	assert "github.com/stretchr/testify/assert"
 )
 

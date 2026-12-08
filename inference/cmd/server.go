@@ -15,7 +15,6 @@ import (
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
 	gowhisper "github.com/mutablelogic/go-whisper"
-	engine "github.com/mutablelogic/go-whisper/engine"
 	parakeet "github.com/mutablelogic/go-whisper/engine/parakeet"
 	whisper "github.com/mutablelogic/go-whisper/engine/whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
@@ -43,12 +42,12 @@ type Flags struct {
 const modelsDir = "models"
 
 // vads are the voice activity detection flag's values
-var vads = map[string]engine.VAD{
-	"none":            engine.VADNone,
-	"quality":         engine.VADQuality,
-	"low-bitrate":     engine.VADLowBitrate,
-	"aggressive":      engine.VADAggressive,
-	"very-aggressive": engine.VADVeryAggressive,
+var vads = map[string]whisper.VAD{
+	"none":            whisper.VADNone,
+	"quality":         whisper.VADQuality,
+	"low-bitrate":     whisper.VADLowBitrate,
+	"aggressive":      whisper.VADAggressive,
+	"very-aggressive": whisper.VADVeryAggressive,
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -128,10 +127,11 @@ func (flags *Flags) engines(ctx server.Cmd, dir string) ([]gowhisper.Engine, err
 	if !ok {
 		return nil, httpresponse.ErrBadRequest.Withf("invalid voice activity detection %q", flags.VAD)
 	}
-	opts := []engine.Opt{
-		engine.WithTracer(ctx.Tracer()),
-		engine.WithVAD(vad),
-		engine.WithWindow(flags.Window),
+	// The engines share their options
+	opts := []whisper.Opt{
+		whisper.WithTracer(ctx.Tracer()),
+		whisper.WithVAD(vad),
+		whisper.WithWindow(flags.Window),
 	}
 	if flags.Whisper {
 		e, err := whisper.New(dir, opts...)

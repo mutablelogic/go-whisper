@@ -12,7 +12,6 @@ import (
 
 	// Packages
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
-	engine "github.com/mutablelogic/go-whisper/engine"
 	whisper "github.com/mutablelogic/go-whisper/engine/whisper"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	assert "github.com/stretchr/testify/assert"
@@ -39,9 +38,9 @@ func Test_Engine_001(t *testing.T) {
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 
 	// An option out of range
-	_, err = whisper.New(t.TempDir(), engine.WithWindow(500*time.Millisecond))
+	_, err = whisper.New(t.TempDir(), whisper.WithWindow(500*time.Millisecond))
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
-	_, err = whisper.New(t.TempDir(), engine.WithWindow(10*time.Second), engine.WithSilence(time.Second, 2*time.Second, 0.02), engine.WithVAD(engine.VADQuality))
+	_, err = whisper.New(t.TempDir(), whisper.WithWindow(10*time.Second), whisper.WithSilence(time.Second, 2*time.Second, 0.02), whisper.WithVAD(whisper.VADQuality))
 	assert.NoError(err)
 }
 

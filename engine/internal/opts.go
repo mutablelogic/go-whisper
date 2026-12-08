@@ -1,6 +1,6 @@
-// Package engine has what go-whisper's engines share: their options, and
+// Package internal has what go-whisper's engines share: their options, and
 // how audio is decoded and cut at pauses into windows for a model to run on
-package engine
+package internal
 
 import (
 	"time"
