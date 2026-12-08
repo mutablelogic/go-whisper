@@ -22,7 +22,6 @@ import (
 // transcribeTask transcribes or translates audio from a reader
 type transcribeTask struct {
 	kind   schema.Capability
-	r      io.Reader
 	fn     gowhisper.SegmentFn
 	run    func(context.Context, gowhisper.SegmentFn) error
 	tracer trace.Tracer
@@ -36,10 +35,9 @@ type transcribeTask struct {
 // TranscribeTask returns a task which transcribes audio from r with the
 // request's model, calling fn, when it isn't nil, with each segment. Its
 // progress is the end of the last segment, in milliseconds, and its result
-// is the schema.Transcription so far. Delete closes r when it's an
-// io.Closer. Returns ErrNotFound when no engine has the model, and
-// ErrBadRequest when the model doesn't transcribe, or diarize when the
-// request asks it to.
+// is the schema.Transcription so far. The task doesn't close r. Returns
+// ErrNotFound when no engine has the model, and ErrBadRequest when the model
+// doesn't transcribe, or diarize when the request asks it to.
 func (m *Manager) TranscribeTask(r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) (gowhisper.Task, error) {
 	capabilities := []schema.Capability{schema.CapabilityTranscribe}
 	if req.Diarize != nil && *req.Diarize {
@@ -48,7 +46,7 @@ func (m *Manager) TranscribeTask(r io.Reader, req schema.TranscribeRequest, fn g
 	if err := m.can(req.Model, capabilities...); err != nil {
 		return nil, err
 	}
-	return &transcribeTask{kind: schema.CapabilityTranscribe, r: r, fn: fn, tracer: m.tracer, span: "inference.Transcribe", req: req, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
+	return &transcribeTask{kind: schema.CapabilityTranscribe, fn: fn, tracer: m.tracer, span: "inference.Transcribe", req: req, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
 		return m.WithModel(ctx, req.Model, func(instance gowhisper.Instance) error {
 			transcriber, ok := instance.(gowhisper.Transcriber)
 			if !ok {
@@ -65,7 +63,7 @@ func (m *Manager) TranslateTask(r io.Reader, req schema.TranslateRequest, fn gow
 	if err := m.can(req.Model, schema.CapabilityTranslate); err != nil {
 		return nil, err
 	}
-	return &transcribeTask{kind: schema.CapabilityTranslate, r: r, fn: fn, tracer: m.tracer, span: "inference.Translate", req: req, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
+	return &transcribeTask{kind: schema.CapabilityTranslate, fn: fn, tracer: m.tracer, span: "inference.Translate", req: req, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
 		return m.WithModel(ctx, req.Model, func(instance gowhisper.Instance) error {
 			translator, ok := instance.(gowhisper.Translator)
 			if !ok {
@@ -110,11 +108,8 @@ func (t *transcribeTask) Run(ctx gowhisper.TaskContext) (err error) {
 	})
 }
 
-// Delete closes the reader, when it's an io.Closer
+// Delete does nothing: the caller owns the reader
 func (t *transcribeTask) Delete() error {
-	if closer, ok := t.r.(io.Closer); ok {
-		return closer.Close()
-	}
 	return nil
 }
 

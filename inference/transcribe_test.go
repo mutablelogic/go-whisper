@@ -134,7 +134,7 @@ func Test_Transcribe_003(t *testing.T) {
 
 func Test_Transcribe_004(t *testing.T) {
 	// fn's error stops the task, and the segment isn't in the result; a
-	// cancelled context stops it; Delete closes the reader
+	// cancelled context stops it; the reader isn't closed
 	assert := assert.New(t)
 	manager, err := inference.New(inference.WithEngine(test.NewEngine("a", "one")))
 	if !assert.NoError(err) {
@@ -165,6 +165,6 @@ func Test_Transcribe_004(t *testing.T) {
 	if assert.NoError(err) {
 		assert.ErrorIs(task.Run(test.NewTaskContext(cancelled)), context.Canceled)
 		assert.NoError(task.Delete())
-		assert.Equal(1, r.Closed())
+		assert.Zero(r.Closed())
 	}
 }

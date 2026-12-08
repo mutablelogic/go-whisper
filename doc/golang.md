@@ -63,6 +63,7 @@ func main() {
  if err != nil {
   log.Fatal(err)
  }
+ defer r.Close()
  req := schema.TranscribeRequest{}
  req.Model = "ggml-tiny.en"
  task, err := manager.TranscribeTask(r, req, func(s *schema.Segment) error {
@@ -72,7 +73,7 @@ func main() {
  if err != nil {
   log.Fatal(err)
  }
- defer task.Delete() // Closes the file
+ defer task.Delete()
 
  // Run it, and print the transcription
  ctx := &taskContext{Context: context.Background()}
@@ -97,5 +98,5 @@ And so my fellow Americans ask not what your country can do for you ask what you
 * **Translating:** `manager.TranslateTask` translates into English, with a multilingual model such as `ggml-tiny`. `.en` models don't translate.
 * **Diarizing:** set `req.Diarize` with a model which diarizes, such as `ggml-small.en-tdrz`. Segments then mark speaker turns.
 * **Segmenting:** the engine cuts audio at pauses into windows of up to 30 seconds, and skips silence. `whisper.WithWindow`, `whisper.WithSilence` and `whisper.WithVAD` change how.
-* **Tasks:** a task runs with a `TaskContext`, which receives its progress (the end of the last segment, in milliseconds) and results (the `schema.Transcription` so far). Cancel its context to stop it. `Delete` closes the reader.
+* **Tasks:** a task runs with a `TaskContext`, which receives its progress (the end of the last segment, in milliseconds) and results (the `schema.Transcription` so far). Cancel its context to stop it. The task reads the reader, but doesn't close it.
 * **Tracing:** `whisper.WithTracer` and `inference.WithTracer` add OpenTelemetry spans.
