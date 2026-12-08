@@ -41,7 +41,8 @@ const (
 )
 
 var (
-	logMu sync.RWMutex
+	setMu sync.Mutex   // Held while the callback is set, so C's logger agrees with logCb
+	logMu sync.RWMutex // Held while logCb is changed or read
 	logCb func(level LogLevel, text string)
 )
 
@@ -50,6 +51,8 @@ var (
 
 // Send parakeet's log output to fn, or back to stderr when fn is nil
 func Parakeet_log_set(fn func(level LogLevel, text string)) {
+	setMu.Lock()
+	defer setMu.Unlock()
 	logMu.Lock()
 	logCb = fn
 	logMu.Unlock()
