@@ -55,7 +55,7 @@ func main() {
  }
  defer tasks.Close()
 
- // A manager of the engine, which loads models as tasks need them
+ // An inference manager, which runs tasks on engines
  manager, err := inference.New(tasks, inference.WithEngine(engine))
  if err != nil {
   log.Fatal(err)
