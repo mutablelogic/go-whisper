@@ -37,9 +37,9 @@ type ModelFile struct {
 // ModelListRequest is a request to list the models which are pulled, in the
 // order of their folders, which returns those which match every filter given
 type ModelListRequest struct {
-	Offset  uint64  `json:"offset,omitempty"`
-	Limit   *uint64 `json:"limit,omitempty"`
-	OwnedBy string  `json:"owned_by,omitempty"` // The engine
+	Offset  uint64  `json:"offset,omitempty" help:"Models to skip"`
+	Limit   *uint64 `json:"limit,omitempty" help:"Most models to return"`
+	OwnedBy string  `json:"owned_by,omitempty" help:"Only the models of this engine, such as whisper"`
 }
 
 // ModelList is a page of the models which are pulled, and how many match
