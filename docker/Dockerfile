@@ -16,7 +16,6 @@ ARG ML_TAG=latest
 FROM ${ML_REGISTRY}/ml-dev:${ML_TAG} AS build
 ARG GO_VERSION
 ARG TARGETARCH
-ARG VERSION=dev
 RUN apt-get update \
  && apt-get install -y --no-install-recommends nasm \
       libfreetype-dev libmp3lame-dev libopus-dev libvorbis-dev libvpx-dev \
@@ -37,6 +36,9 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ENV CGO_LDFLAGS_ALLOW="-(W|D).*"
+# VERSION changes with each commit, and each RUN after its ARG is built
+# again when it changes, so it's declared where it's used
+ARG VERSION=dev
 RUN go build -ldflags "-s -w -X github.com/mutablelogic/go-whisper/pkg/version.GitTag=${VERSION}" \
       -o /out/gowhisper ./cmd/gowhisper
 
