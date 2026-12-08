@@ -275,8 +275,10 @@ func (m *Manager) release() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.queue) > 0 {
+		// Delete clears the vacated element, so the backing array doesn't
+		// keep a finished task's request
 		next := m.queue[0]
-		m.queue = m.queue[1:]
+		m.queue = slices.Delete(m.queue, 0, 1)
 		close(next.ready)
 	} else if m.active > 0 {
 		m.active--
