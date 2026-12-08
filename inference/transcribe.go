@@ -7,9 +7,13 @@ import (
 	"time"
 
 	// Packages
+	otel "github.com/mutablelogic/go-client/pkg/otel"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
+	types "github.com/mutablelogic/go-server/pkg/types"
 	gowhisper "github.com/mutablelogic/go-whisper"
 	schema "github.com/mutablelogic/go-whisper/schema"
+	attribute "go.opentelemetry.io/otel/attribute"
+	trace "go.opentelemetry.io/otel/trace"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -17,10 +21,13 @@ import (
 
 // transcribeTask transcribes or translates audio from a reader
 type transcribeTask struct {
-	kind schema.Capability
-	r    io.Reader
-	fn   gowhisper.SegmentFn
-	run  func(gowhisper.TaskContext, gowhisper.SegmentFn) error
+	kind   schema.Capability
+	r      io.Reader
+	fn     gowhisper.SegmentFn
+	run    func(context.Context, gowhisper.SegmentFn) error
+	tracer trace.Tracer
+	span   string // The span's name
+	req    any    // The request, for the span
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -41,7 +48,7 @@ func (m *Manager) TranscribeTask(r io.Reader, req schema.TranscribeRequest, fn g
 	if err := m.can(req.Model, capabilities...); err != nil {
 		return nil, err
 	}
-	return &transcribeTask{kind: schema.CapabilityTranscribe, r: r, fn: fn, run: func(ctx gowhisper.TaskContext, fn gowhisper.SegmentFn) error {
+	return &transcribeTask{kind: schema.CapabilityTranscribe, r: r, fn: fn, tracer: m.tracer, span: "inference.Transcribe", req: req, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
 		return m.WithModel(ctx, req.Model, func(instance gowhisper.Instance) error {
 			transcriber, ok := instance.(gowhisper.Transcriber)
 			if !ok {
@@ -58,7 +65,7 @@ func (m *Manager) TranslateTask(r io.Reader, req schema.TranslateRequest, fn gow
 	if err := m.can(req.Model, schema.CapabilityTranslate); err != nil {
 		return nil, err
 	}
-	return &transcribeTask{kind: schema.CapabilityTranslate, r: r, fn: fn, run: func(ctx gowhisper.TaskContext, fn gowhisper.SegmentFn) error {
+	return &transcribeTask{kind: schema.CapabilityTranslate, r: r, fn: fn, tracer: m.tracer, span: "inference.Translate", req: req, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
 		return m.WithModel(ctx, req.Model, func(instance gowhisper.Instance) error {
 			translator, ok := instance.(gowhisper.Translator)
 			if !ok {
@@ -76,11 +83,16 @@ func (t *transcribeTask) Kind() string {
 
 // Run transcribes the audio, until it's done, fn returns an error, or the
 // context is cancelled
-func (t *transcribeTask) Run(ctx gowhisper.TaskContext) error {
+func (t *transcribeTask) Run(ctx gowhisper.TaskContext) (err error) {
+	spanCtx, endSpan := otel.StartSpan(t.tracer, ctx, t.span,
+		attribute.String("arg.req", types.Stringify(t.req)),
+	)
+	defer func() { endSpan(err) }()
+
 	var text strings.Builder
 	result := schema.Transcription{Task: string(t.kind)}
 	ctx.Result(result)
-	return t.run(ctx, func(segment *schema.Segment) error {
+	return t.run(spanCtx, func(segment *schema.Segment) error {
 		if t.fn != nil {
 			if err := t.fn(segment); err != nil {
 				return err

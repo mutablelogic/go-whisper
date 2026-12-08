@@ -20,7 +20,7 @@ func Test_Transcribe_001(t *testing.T) {
 	// which has the model
 	assert := assert.New(t)
 	a, b := test.NewEngine("a", "one"), test.NewEngine("b", "two")
-	manager, err := inference.New(a, b)
+	manager, err := inference.New(inference.WithEngine(a, b))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -63,7 +63,7 @@ func Test_Transcribe_002(t *testing.T) {
 	// A translation, without a function
 	assert := assert.New(t)
 	a := test.NewEngine("a", "one")
-	manager, err := inference.New(a)
+	manager, err := inference.New(inference.WithEngine(a))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -91,7 +91,7 @@ func Test_Transcribe_003(t *testing.T) {
 	assert := assert.New(t)
 	a := test.NewEngine("a", "one", test.ModelTranscriber, test.ModelFail, test.ModelNone)
 	a.SetCapabilities("one", schema.CapabilityTranscribe)
-	manager, err := inference.New(a)
+	manager, err := inference.New(inference.WithEngine(a))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -136,7 +136,7 @@ func Test_Transcribe_004(t *testing.T) {
 	// fn's error stops the task, and the segment isn't in the result; a
 	// cancelled context stops it; Delete closes the reader
 	assert := assert.New(t)
-	manager, err := inference.New(test.NewEngine("a", "one"))
+	manager, err := inference.New(inference.WithEngine(test.NewEngine("a", "one")))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
