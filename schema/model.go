@@ -20,6 +20,7 @@ type Model struct {
 	OwnedBy      string       `json:"owned_by,omitempty"`     // The engine which this model belongs to
 	Capabilities []Capability `json:"capabilities,omitempty"` // What the model can do
 	URL          string       `json:"url,omitempty"`          // Where the model is downloaded from, such as hf://ggerganov/whisper.cpp/ggml-base.bin
+	Files        []string     `json:"files,omitempty"`        // Where the model's files are pulled from, such as hf://ggerganov/whisper.cpp/ggml-base.bin
 }
 
 // Capability is something a model can do

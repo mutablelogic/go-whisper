@@ -31,8 +31,7 @@ func applyOpts(opt ...Opt) (*opts, error) {
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
-// WithTracer sets the tracer of the manager's methods.
-// Without it, or when it's nil, they aren't traced.
+// WithTracer sets the OTEL tracer, or nil
 func WithTracer(tracer trace.Tracer) Opt {
 	return func(o *opts) error {
 		o.tracer = tracer
