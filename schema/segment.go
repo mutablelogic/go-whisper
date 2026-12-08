@@ -5,6 +5,7 @@ import (
 	"time"
 
 	// Packages
+	jsonschema "github.com/mutablelogic/go-server/pkg/jsonschema"
 	types "github.com/mutablelogic/go-server/pkg/types"
 )
 
@@ -28,6 +29,18 @@ type Segment struct {
 type Timestamp time.Duration
 
 ///////////////////////////////////////////////////////////////////////////////
+// GLOBALS
+
+// timestampSchema is a timestamp's JSON schema: seconds, not a duration
+var timestampSchema = func() *jsonschema.Schema {
+	s, err := jsonschema.FromJSON([]byte(`{"type":"number","minimum":0,"description":"Seconds from the start of the audio"}`))
+	if err != nil {
+		panic(err)
+	}
+	return s
+}()
+
+///////////////////////////////////////////////////////////////////////////////
 // STRINGIFY
 
 func (s *Segment) String() string {
@@ -48,4 +61,9 @@ func (t *Timestamp) UnmarshalJSON(data []byte) error {
 	}
 	*t = Timestamp(time.Duration(seconds * float64(time.Second)))
 	return nil
+}
+
+// JSONSchema returns a timestamp's schema, which is seconds
+func (Timestamp) JSONSchema() *jsonschema.Schema {
+	return timestampSchema
 }
