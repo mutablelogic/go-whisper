@@ -1,7 +1,5 @@
 //go:build !client
 
-// Package cmd has the task manager's flags, which create the manager over
-// a store of its tasks' records, for a server
 package cmd
 
 import (
