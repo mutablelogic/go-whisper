@@ -27,9 +27,9 @@ func Test_Delete_001(t *testing.T) {
 	_, err = manager.DeleteModel(ctx, "..")
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 
-	pulled, err := manager.PullModel(ctx, &schema.Model{Id: "one", Files: []string{"hf://owner/repo/voices/a.bin"}}, nil)
+	pulled, err := manager.PullModel(ctx, &schema.Model{Id: "one", Files: urls("hf://owner/repo/voices/a.bin")}, nil)
 	assert.NoError(err)
-	_, err = manager.PullModel(ctx, &schema.Model{Id: "two", Files: []string{"hf://owner/other/b.bin"}}, nil)
+	_, err = manager.PullModel(ctx, &schema.Model{Id: "two", Files: urls("hf://owner/other/b.bin")}, nil)
 	assert.NoError(err)
 
 	deleted, err := manager.DeleteModel(ctx, "one")
@@ -61,8 +61,8 @@ func Test_Delete_002(t *testing.T) {
 	manager, dir := newManager(t, hub)
 	ctx := context.Background()
 	for _, m := range []*schema.Model{
-		{Id: "one", Files: []string{"hf://owner/repo/a.bin"}},
-		{Id: "one", Files: []string{"hf://other/repo/b.bin"}},
+		{Id: "one", Files: urls("hf://owner/repo/a.bin")},
+		{Id: "one", Files: urls("hf://other/repo/b.bin")},
 	} {
 		_, err := manager.PullModel(ctx, m, nil)
 		assert.NoError(err)

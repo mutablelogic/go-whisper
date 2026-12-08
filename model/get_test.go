@@ -29,7 +29,7 @@ func Test_Get_001(t *testing.T) {
 		assert.ErrorIs(err, httpresponse.ErrBadRequest, id)
 	}
 
-	pulled, err := manager.PullModel(ctx, &schema.Model{Id: "one", Files: []string{"hf://owner/repo/a.bin"}}, nil)
+	pulled, err := manager.PullModel(ctx, &schema.Model{Id: "one", Files: urls("hf://owner/repo/a.bin")}, nil)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -46,7 +46,7 @@ func Test_Get_001(t *testing.T) {
 	assert.ErrorIs(err, httpresponse.ErrNotFound)
 
 	// Two repositories have a model with the id
-	_, err = manager.PullModel(ctx, &schema.Model{Id: "one", Files: []string{"hf://other/repo/b.bin"}}, nil)
+	_, err = manager.PullModel(ctx, &schema.Model{Id: "one", Files: urls("hf://other/repo/b.bin")}, nil)
 	assert.NoError(err)
 	_, err = manager.GetModel(ctx, "one")
 	assert.ErrorIs(err, httpresponse.ErrConflict)
@@ -58,7 +58,7 @@ func Test_Get_002(t *testing.T) {
 	hub := newHub(t)
 	hub.add("owner/repo/a.bin", "aaaa", true)
 	manager, dir := newManager(t, hub)
-	_, err := manager.PullModel(context.Background(), &schema.Model{Id: "one", Files: []string{"hf://owner/repo/a.bin"}}, nil)
+	_, err := manager.PullModel(context.Background(), &schema.Model{Id: "one", Files: urls("hf://owner/repo/a.bin")}, nil)
 	assert.NoError(err)
 	assert.NoError(os.Rename(filepath.Join(dir, "owner", "repo", "one"), filepath.Join(dir, "owner", "repo", "two")))
 	_, err = manager.GetModel(context.Background(), "two")

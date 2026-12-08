@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,13 +64,14 @@ var reSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // PUBLIC METHODS
 
 // PullModel pulls a model's files into its folder, owner/repo/id, named by
-// its first file, unless it's there already, and returns its manifest. fn,
+// its first file, unless it's there already, and returns the model as it's
+// pulled, which is its manifest, with each file's path, size and sha256. fn,
 // when it isn't nil, is called with the progress. Files pulled before an
 // interrupted pull aren't pulled again. The manifest is written last, so a
 // folder without one isn't a complete model. Files are hf://owner/repo/path
 // URLs. Returns ErrNotFound when a file isn't there, and ErrBadRequest when
 // the model can't be pulled.
-func (m *Manager) PullModel(ctx context.Context, model *schema.Model, fn ProgressFn) (_ *schema.Manifest, err error) {
+func (m *Manager) PullModel(ctx context.Context, model *schema.Model, fn ProgressFn) (_ *schema.Model, err error) {
 	if model == nil {
 		return nil, httpresponse.ErrBadRequest.With("no model")
 	}
@@ -114,7 +116,10 @@ func (m *Manager) PullModel(ctx context.Context, model *schema.Model, fn Progres
 
 	// Pull the files
 	progress := newProgress(fn, total)
-	manifest := &schema.Manifest{Id: model.Id, OwnedBy: model.OwnedBy, Path: path.Join(sources[0].owner, sources[0].repo, model.Id)}
+	manifest := *model
+	manifest.Capabilities = slices.Clone(model.Capabilities)
+	manifest.Path = path.Join(sources[0].owner, sources[0].repo, model.Id)
+	manifest.Files = make([]schema.ModelFile, 0, len(sources))
 	for _, src := range sources {
 		file, err := m.pull(ctx, dir, src, progress)
 		if err != nil {
@@ -126,10 +131,10 @@ func (m *Manager) PullModel(ctx context.Context, model *schema.Model, fn Progres
 
 	// Write the manifest
 	manifest.PulledAt = time.Now()
-	if err := writeManifest(dir, manifest); err != nil {
+	if err := writeManifest(dir, &manifest); err != nil {
 		return nil, err
 	}
-	return manifest, nil
+	return &manifest, nil
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -146,7 +151,8 @@ func sources(model *schema.Model) ([]*source, error) {
 	}
 	result := make([]*source, 0, len(model.Files))
 	seen := make(map[string]bool, len(model.Files))
-	for _, file := range model.Files {
+	for _, f := range model.Files {
+		file := f.URL
 		u, err := url.Parse(file)
 		if err != nil || u.Scheme != "hf" || u.Host == "" {
 			return nil, httpresponse.ErrBadRequest.Withf("%q isn't an hf:// URL", file)
@@ -224,9 +230,9 @@ func (m *Manager) head(ctx context.Context, src *source) error {
 
 // pull pulls a file into a model's folder, unless it's there already, and
 // returns its entry in the manifest
-func (m *Manager) pull(ctx context.Context, dir string, src *source, progress *progress) (*schema.ManifestFile, error) {
+func (m *Manager) pull(ctx context.Context, dir string, src *source, progress *progress) (*schema.ModelFile, error) {
 	dest := filepath.Join(dir, filepath.FromSlash(src.path))
-	file := &schema.ManifestFile{Path: src.path, URL: src.url}
+	file := &schema.ModelFile{Path: src.path, URL: src.url}
 
 	// A file pulled before isn't pulled again
 	if info, err := os.Stat(dest); err == nil && info.Mode().IsRegular() && src.size > 0 && uint64(info.Size()) == src.size {
@@ -364,12 +370,12 @@ func hashFile(path string) (string, error) {
 
 // readManifest returns the manifest in a model's folder, with the folder's
 // path in the cache, or ErrNotExist
-func (m *Manager) readManifest(dir string) (*schema.Manifest, error) {
+func (m *Manager) readManifest(dir string) (*schema.Model, error) {
 	data, err := os.ReadFile(filepath.Join(dir, manifestName))
 	if err != nil {
 		return nil, err
 	}
-	manifest := new(schema.Manifest)
+	manifest := new(schema.Model)
 	if err := json.Unmarshal(data, manifest); err != nil {
 		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, manifestName), err)
 	}
@@ -382,7 +388,7 @@ func (m *Manager) readManifest(dir string) (*schema.Manifest, error) {
 }
 
 // writeManifest writes a model's manifest, which replaces any which is there
-func writeManifest(dir string, manifest *schema.Manifest) error {
+func writeManifest(dir string, manifest *schema.Model) error {
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		return err

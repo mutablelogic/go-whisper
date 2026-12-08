@@ -4,6 +4,7 @@ package whisper
 import (
 	"context"
 	"os"
+	"path"
 	"path/filepath"
 	"sync"
 
@@ -84,19 +85,41 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (_ gowhisper.Ins
 		attribute.String("arg.model", types.Stringify(model)),
 	)
 	defer func() { endSpan(err) }()
-	if model == nil || !filepath.IsLocal(model.Path) {
-		return nil, httpresponse.ErrBadRequest.With("model has no path in the models directory")
+	rel, err := file(model)
+	if err != nil {
+		return nil, err
 	}
-	path := filepath.Join(e.dir, model.Path)
+	path := filepath.Join(e.dir, rel)
 	if info, err := os.Stat(path); err != nil || info.IsDir() {
-		return nil, httpresponse.ErrNotFound.Withf("model %q", model.Path)
+		return nil, httpresponse.ErrNotFound.Withf("model %q", rel)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	handle := sys.Whisper_init_from_file_with_params(path, sys.DefaultContextParams())
 	if handle == nil {
-		return nil, httpresponse.ErrInternalError.Withf("whisper.cpp can't load %q", model.Path)
+		return nil, httpresponse.ErrInternalError.Withf("whisper.cpp can't load %q", rel)
 	}
 	return &Model{ctx: handle, opts: e.opts}, nil
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+// file returns the path of a model's file in the directory: its first file,
+// in its folder when it's pulled into the cache, named by its path, or else
+// the end of its URL
+func file(model *schema.Model) (string, error) {
+	if model == nil || len(model.Files) == 0 {
+		return "", httpresponse.ErrBadRequest.With("model has no files")
+	}
+	name := model.Files[0].Path
+	if name == "" {
+		name = path.Base(model.Files[0].URL)
+	}
+	rel := path.Join(model.Path, name)
+	if name == "" || name == "." || name == "/" || !filepath.IsLocal(rel) {
+		return "", httpresponse.ErrBadRequest.Withf("model %q has no file in the models directory", model.Id)
+	}
+	return filepath.FromSlash(rel), nil
 }

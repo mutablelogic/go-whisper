@@ -20,14 +20,14 @@ import (
 // ListModels returns the manifests of the models which are pulled, in the
 // order of their folders, owner/repo/id. Folders without a manifest, whose
 // pull didn't finish, aren't listed.
-func (m *Manager) ListModels(ctx context.Context, req schema.ManifestListRequest) (_ *schema.ManifestList, err error) {
+func (m *Manager) ListModels(ctx context.Context, req schema.ModelListRequest) (_ *schema.ModelList, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "model.ListModels",
 		attribute.String("arg.req", types.Stringify(req)),
 	)
 	defer func() { endSpan(err) }()
 
-	result := &schema.ManifestList{ManifestListRequest: req, Body: []*schema.Manifest{}}
-	err = m.walk(ctx, func(manifest *schema.Manifest) {
+	result := &schema.ModelList{ModelListRequest: req, Body: []*schema.Model{}}
+	err = m.walk(ctx, func(manifest *schema.Model) {
 		if !req.Match(manifest) {
 			return
 		}
@@ -47,7 +47,7 @@ func (m *Manager) ListModels(ctx context.Context, req schema.ManifestListRequest
 
 // walk calls fn with the manifest in each model's folder, owner/repo/id, in
 // order, skipping hidden folders and those without a manifest
-func (m *Manager) walk(ctx context.Context, fn func(*schema.Manifest)) error {
+func (m *Manager) walk(ctx context.Context, fn func(*schema.Model)) error {
 	owners, err := dirs(m.dir)
 	if err != nil {
 		return err

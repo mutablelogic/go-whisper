@@ -32,7 +32,7 @@ func Test_Pull_001(t *testing.T) {
 	manager, dir := newManager(t, hub)
 
 	var progress [][2]uint64
-	m := &schema.Model{Id: "one", OwnedBy: "tts", Files: []string{"hf://owner/repo/large.bin", "hf://owner/repo/voices/small.json"}}
+	m := &schema.Model{Id: "one", OwnedBy: "tts", Capabilities: []schema.Capability{"speak"}, Files: urls("hf://owner/repo/large.bin", "hf://owner/repo/voices/small.json")}
 	manifest, err := manager.PullModel(context.Background(), m, func(current, total uint64) {
 		progress = append(progress, [2]uint64{current, total})
 	})
@@ -42,8 +42,10 @@ func Test_Pull_001(t *testing.T) {
 	assert.Equal("one", manifest.Id)
 	assert.Equal("tts", manifest.OwnedBy)
 	assert.Equal("owner/repo/one", manifest.Path)
+	assert.Equal([]schema.Capability{"speak"}, manifest.Capabilities)
+	assert.Equal(urls("hf://owner/repo/large.bin", "hf://owner/repo/voices/small.json"), m.Files, "the model isn't changed")
 	assert.False(manifest.PulledAt.IsZero())
-	assert.Equal([]schema.ManifestFile{
+	assert.Equal([]schema.ModelFile{
 		{Path: "large.bin", URL: "hf://owner/repo/large.bin", Size: 1000, SHA256: sum(strings.Repeat("x", 1000))},
 		{Path: "voices/small.json", URL: "hf://owner/repo/voices/small.json", Size: 7, SHA256: sum(`{"a":1}`)},
 	}, manifest.Files)
@@ -58,10 +60,11 @@ func Test_Pull_001(t *testing.T) {
 	if assert.NoError(err) {
 		assert.Equal(`{"a":1}`, string(data))
 	}
-	var written schema.Manifest
+	var written schema.Model
 	if data, err := os.ReadFile(filepath.Join(folder, "manifest.json")); assert.NoError(err) {
 		assert.NoError(json.Unmarshal(data, &written))
 		assert.Equal(manifest.Files, written.Files)
+		assert.Equal(manifest.Capabilities, written.Capabilities)
 	}
 
 	// Pulled again, it's there already
@@ -79,18 +82,18 @@ func Test_Pull_002(t *testing.T) {
 	manager, _ := newManager(t, newHub(t))
 	for _, m := range []*schema.Model{
 		nil,
-		{Files: []string{"hf://owner/repo/a.bin"}},
-		{Id: "a/b", Files: []string{"hf://owner/repo/a.bin"}},
-		{Id: "..", Files: []string{"hf://owner/repo/a.bin"}},
-		{Id: ".", Files: []string{"hf://owner/repo/a.bin"}},
+		{Files: urls("hf://owner/repo/a.bin")},
+		{Id: "a/b", Files: urls("hf://owner/repo/a.bin")},
+		{Id: "..", Files: urls("hf://owner/repo/a.bin")},
+		{Id: ".", Files: urls("hf://owner/repo/a.bin")},
 		{Id: "one"},
-		{Id: "one", Files: []string{"https://example.com/a.bin"}},
-		{Id: "one", Files: []string{"hf://owner/a.bin"}},
-		{Id: "one", Files: []string{"hf:///repo/a.bin"}},
-		{Id: "one", Files: []string{"hf://owner/repo/../a.bin"}},
-		{Id: "one", Files: []string{"hf://owner/repo/a//b.bin"}},
-		{Id: "one", Files: []string{"hf://owner/repo/manifest.json"}},
-		{Id: "one", Files: []string{"hf://owner/repo/a.bin", "hf://other/repo/a.bin"}},
+		{Id: "one", Files: urls("https://example.com/a.bin")},
+		{Id: "one", Files: urls("hf://owner/a.bin")},
+		{Id: "one", Files: urls("hf:///repo/a.bin")},
+		{Id: "one", Files: urls("hf://owner/repo/../a.bin")},
+		{Id: "one", Files: urls("hf://owner/repo/a//b.bin")},
+		{Id: "one", Files: urls("hf://owner/repo/manifest.json")},
+		{Id: "one", Files: urls("hf://owner/repo/a.bin", "hf://other/repo/a.bin")},
 	} {
 		_, err := manager.PullModel(context.Background(), m, nil)
 		assert.ErrorIs(err, httpresponse.ErrBadRequest, "%v", m)
@@ -108,11 +111,11 @@ func Test_Pull_003(t *testing.T) {
 	manager, dir := newManager(t, hub)
 	folder := filepath.Join(dir, "owner", "repo", "one")
 
-	_, err := manager.PullModel(context.Background(), &schema.Model{Id: "one", Files: []string{"hf://owner/repo/good.bin", "hf://owner/repo/missing.bin"}}, nil)
+	_, err := manager.PullModel(context.Background(), &schema.Model{Id: "one", Files: urls("hf://owner/repo/good.bin", "hf://owner/repo/missing.bin")}, nil)
 	assert.ErrorIs(err, httpresponse.ErrNotFound)
 	assert.Empty(files(t, folder))
 
-	_, err = manager.PullModel(context.Background(), &schema.Model{Id: "one", Files: []string{"hf://owner/repo/good.bin", "hf://owner/repo/bad.bin"}}, nil)
+	_, err = manager.PullModel(context.Background(), &schema.Model{Id: "one", Files: urls("hf://owner/repo/good.bin", "hf://owner/repo/bad.bin")}, nil)
 	assert.ErrorIs(err, httpresponse.ErrGatewayError)
 	assert.Equal([]string{"good.bin"}, files(t, folder))
 }
@@ -130,7 +133,7 @@ func Test_Pull_004(t *testing.T) {
 	assert.NoError(os.WriteFile(filepath.Join(folder, "a.bin"), []byte("aaaa"), 0o644))
 	assert.NoError(os.WriteFile(filepath.Join(folder, "b.bin"), []byte("BBBB"), 0o644))
 
-	manifest, err := manager.PullModel(context.Background(), &schema.Model{Id: "one", Files: []string{"hf://owner/repo/a.bin", "hf://owner/repo/b.bin"}}, nil)
+	manifest, err := manager.PullModel(context.Background(), &schema.Model{Id: "one", Files: urls("hf://owner/repo/a.bin", "hf://owner/repo/b.bin")}, nil)
 	if assert.NoError(err) && assert.Len(manifest.Files, 2) {
 		assert.Equal(sum("aaaa"), manifest.Files[0].SHA256)
 		assert.Equal(sum("bbbb"), manifest.Files[1].SHA256)
@@ -146,7 +149,7 @@ func Test_Pull_005(t *testing.T) {
 	manager, _ := newManager(t, hub)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := manager.PullModel(ctx, &schema.Model{Id: "one", Files: []string{"hf://owner/repo/a.bin"}}, nil)
+	_, err := manager.PullModel(ctx, &schema.Model{Id: "one", Files: urls("hf://owner/repo/a.bin")}, nil)
 	assert.ErrorIs(err, context.Canceled)
 }
 
@@ -160,7 +163,7 @@ func Test_Pull_006(t *testing.T) {
 	hub.abort["owner/repo/a.bin"] = 300 // Before the hub serves anything
 	manager, dir := newManager(t, hub)
 	folder := filepath.Join(dir, "owner", "repo", "one")
-	m := &schema.Model{Id: "one", Files: []string{"hf://owner/repo/a.bin"}}
+	m := &schema.Model{Id: "one", Files: urls("hf://owner/repo/a.bin")}
 
 	_, err := manager.PullModel(context.Background(), m, nil)
 	assert.Error(err)
@@ -191,7 +194,7 @@ func Test_Pull_007(t *testing.T) {
 	manager, dir := newManager(t, hub)
 	folder := filepath.Join(dir, "owner", "repo", "one")
 	part := filepath.Join(folder, ".a.bin.part")
-	m := &schema.Model{Id: "one", Files: []string{"hf://owner/repo/a.bin"}}
+	m := &schema.Model{Id: "one", Files: urls("hf://owner/repo/a.bin")}
 	pull := func(partial string) error {
 		assert.NoError(os.RemoveAll(folder))
 		assert.NoError(os.MkdirAll(folder, 0o755))
@@ -375,4 +378,13 @@ func files(t *testing.T, dir string) []string {
 func sum(content string) string {
 	h := sha256.Sum256([]byte(content))
 	return hex.EncodeToString(h[:])
+}
+
+// urls returns a model's files, pulled from the URLs
+func urls(u ...string) []schema.ModelFile {
+	result := make([]schema.ModelFile, 0, len(u))
+	for _, u := range u {
+		result = append(result, schema.ModelFile{URL: u})
+	}
+	return result
 }

@@ -71,7 +71,6 @@ func NewEngine(name string, ids ...string) *Engine {
 	for _, id := range ids {
 		e.models = append(e.models, schema.Model{
 			Id:           id,
-			Path:         id,
 			Capabilities: []schema.Capability{schema.CapabilityTranscribe, schema.CapabilityTranslate, schema.CapabilityDiarize},
 		})
 	}
@@ -140,7 +139,7 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (gowhisper.Insta
 	e.loads++
 	e.mu.Unlock()
 	time.Sleep(LoadTime)
-	switch model.Path {
+	switch model.Id {
 	case ModelFail:
 		return nil, errors.New("can't load")
 	case ModelTranscriber:

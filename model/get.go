@@ -19,7 +19,7 @@ import (
 // GetModel returns the manifest of a model which is pulled, from its folder,
 // owner/repo/id. Returns ErrNotFound when it isn't pulled, and ErrConflict
 // when more than one repository has a model with the id.
-func (m *Manager) GetModel(ctx context.Context, id string) (_ *schema.Manifest, err error) {
+func (m *Manager) GetModel(ctx context.Context, id string) (_ *schema.Model, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "model.GetModel",
 		attribute.String("arg.id", id),
 	)
@@ -32,11 +32,11 @@ func (m *Manager) GetModel(ctx context.Context, id string) (_ *schema.Manifest, 
 
 // find returns the manifest of a model which is pulled, or ErrNotFound, or
 // ErrConflict when more than one repository has a model with the id
-func (m *Manager) find(ctx context.Context, id string) (*schema.Manifest, error) {
+func (m *Manager) find(ctx context.Context, id string) (*schema.Model, error) {
 	if !validId(id) {
 		return nil, httpresponse.ErrBadRequest.Withf("model id %q isn't a folder name", id)
 	}
-	var result *schema.Manifest
+	var result *schema.Model
 	owners, err := dirs(m.dir)
 	if err != nil {
 		return nil, err

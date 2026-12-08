@@ -65,13 +65,17 @@ func Test_Engine_002(t *testing.T) {
 		t.FailNow()
 	}
 	for _, path := range []string{"", "../model.bin", "/model.bin"} {
-		_, err := engine.Load(context.Background(), &schema.Model{Path: path})
+		_, err := engine.Load(context.Background(), fileModel(path))
 		assert.ErrorIs(err, httpresponse.ErrBadRequest, path)
 	}
 	_, err = engine.Load(context.Background(), nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
+	_, err = engine.Load(context.Background(), &schema.Model{})
+	assert.ErrorIs(err, httpresponse.ErrBadRequest)
+	_, err = engine.Load(context.Background(), &schema.Model{Path: "..", Files: []schema.ModelFile{{Path: "model.bin"}}})
+	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 	for _, path := range []string{"missing.bin", "subdir"} {
-		_, err := engine.Load(context.Background(), &schema.Model{Path: path})
+		_, err := engine.Load(context.Background(), fileModel(path))
 		assert.ErrorIs(err, httpresponse.ErrNotFound, path)
 	}
 }
@@ -85,12 +89,23 @@ func Test_Engine_003(t *testing.T) {
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	_, err = engine.Load(context.Background(), &schema.Model{Path: "junk.bin"})
+	_, err = engine.Load(context.Background(), fileModel("junk.bin"))
 	assert.ErrorIs(err, httpresponse.ErrInternalError)
+
+	// The file is named by the end of its URL, or is in a pulled model's
+	// folder
+	_, err = engine.Load(context.Background(), &schema.Model{Files: []schema.ModelFile{{URL: "hf://owner/repo/junk.bin"}}})
+	assert.ErrorIs(err, httpresponse.ErrInternalError)
+	assert.NoError(os.MkdirAll(filepath.Join(dir, "owner", "repo", "one"), 0o755))
+	assert.NoError(os.Rename(filepath.Join(dir, "junk.bin"), filepath.Join(dir, "owner", "repo", "one", "junk.bin")))
+	_, err = engine.Load(context.Background(), &schema.Model{Path: "owner/repo/one", Files: []schema.ModelFile{{Path: "junk.bin"}}})
+	assert.ErrorIs(err, httpresponse.ErrInternalError)
+	_, err = engine.Load(context.Background(), fileModel("junk.bin"))
+	assert.ErrorIs(err, httpresponse.ErrNotFound)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = engine.Load(ctx, &schema.Model{Path: "junk.bin"})
+	_, err = engine.Load(ctx, &schema.Model{Path: "owner/repo/one", Files: []schema.ModelFile{{Path: "junk.bin"}}})
 	assert.ErrorIs(err, context.Canceled)
 }
 
@@ -102,7 +117,7 @@ func Test_Engine_004(t *testing.T) {
 		t.FailNow()
 	}
 	for range 2 {
-		model, err := engine.Load(context.Background(), &schema.Model{Id: "ggml-tiny.en", Path: modelTiny})
+		model, err := engine.Load(context.Background(), &schema.Model{Id: "ggml-tiny.en", Files: []schema.ModelFile{{Path: modelTiny}}})
 		if assert.NoError(err) {
 			assert.NoError(model.Close())
 			assert.NoError(model.Close())
@@ -156,4 +171,9 @@ func download(url, path string) error {
 		return err
 	}
 	return os.Rename(f.Name(), path)
+}
+
+// fileModel returns a model whose file is in the models directory
+func fileModel(name string) *schema.Model {
+	return &schema.Model{Files: []schema.ModelFile{{Path: name}}}
 }

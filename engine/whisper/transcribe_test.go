@@ -253,7 +253,7 @@ func load(t *testing.T, name string, opt ...whisper.Opt) gowhisper.Instance {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := engine.Load(context.Background(), &schema.Model{Path: name})
+	model, err := engine.Load(context.Background(), fileModel(name))
 	if err != nil {
 		t.Fatal(err)
 	}
