@@ -122,6 +122,8 @@ Use `gowhisper --help` or `gowhisper <command> --help` for more options and deta
 - `sys` contains the [bindings](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/whisper) to the `whisper.cpp` library, and `sys/ggml`, which loads ggml's GPU backends at runtime
 - `third_party` has submodules: docker-cudaml, which builds ggml and whisper.cpp, and go-media, which builds FFmpeg
 
+See [Using go-whisper from Go](doc/golang.md) for an example of the engines and tasks.
+
 ### Architecture
 
 This diagram shows the relationship between clients, the go-whisper server, and backend services.
