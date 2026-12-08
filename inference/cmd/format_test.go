@@ -59,6 +59,9 @@ func Test_Format_003(t *testing.T) {
 	assert.Equal("Hello!  Bye.\n\nHi\n", print(t, "text", seg(0, 1, " Hello", false), seg(1, 2, "!  ", false), seg(2, 3, "Bye. ", true), seg(3, 4, " Hi ", false)))
 	assert.Equal("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nstd::vector&lt;int&gt; &amp; more\n\n", print(t, "vtt", seg(0, 1, " std::vector<int> & more", false)))
 	assert.Equal("1\n00:00:00,000 --> 00:00:01,000\nstd::vector<int> & more\n\n", print(t, "srt", seg(0, 1, " std::vector<int> & more", false)))
+
+	// And subtitles' cues are the segments' text as it is
+	assert.Equal("1\n00:00:00,000 --> 00:00:03,000\n你好世界 Hello!\n\n", print(t, "srt", seg(0, 1, "你好", false), seg(1, 2, "世界", false), seg(2, 2.5, " Hello", false), seg(2.5, 3, "!", false)))
 }
 
 func Test_Format_002(t *testing.T) {

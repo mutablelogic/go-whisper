@@ -75,7 +75,7 @@ func newPrinter(w io.Writer, format string) (printer, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &subtitlePrinter{w: writer, joiner: subtitle.NewJoiner(writer), escape: format == string(subtitle.VTT)}, nil
+		return &subtitlePrinter{w: writer, joiner: newJoiner(writer), escape: format == string(subtitle.VTT)}, nil
 	default:
 		return nil, httpresponse.ErrBadRequest.Withf("invalid format %q", format)
 	}
@@ -151,7 +151,7 @@ func (p *subtitlePrinter) Segment(s *schema.Segment) error {
 		if err := p.joiner.Close(); err != nil {
 			return err
 		}
-		p.joiner, p.added, p.turn = subtitle.NewJoiner(p.w), false, true
+		p.joiner, p.added, p.turn = newJoiner(p.w), false, true
 	}
 	return nil
 }
@@ -159,4 +159,16 @@ func (p *subtitlePrinter) Segment(s *schema.Segment) error {
 // Close writes the last cue, and the WebVTT header without any
 func (p *subtitlePrinter) Close() error {
 	return p.joiner.Close()
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE FUNCTIONS
+
+// newJoiner returns a joiner of segments into cues, which puts their text
+// together as it is, as whisper.cpp's segments have their own spaces, or
+// none, such as in Chinese
+func newJoiner(w *subtitle.Writer) *subtitle.Joiner {
+	joiner := subtitle.NewJoiner(w)
+	joiner.Separator = ""
+	return joiner
 }
