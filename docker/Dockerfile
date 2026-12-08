@@ -47,7 +47,7 @@ RUN go build -ldflags "-s -w -X github.com/mutablelogic/go-whisper/pkg/version.G
 # remote services are skipped, without their keys
 
 FROM build AS test
-RUN go test -timeout 20m . ./cmd/... ./engine/... ./inference/... ./pkg/... ./schema/... ./sys/... ./task/... ./test/...
+RUN go test -timeout 20m . ./cmd/... ./engine/... ./inference/... ./model/... ./pkg/... ./schema/... ./sys/... ./task/... ./test/...
 
 ###############################################################################
 # Runtime
