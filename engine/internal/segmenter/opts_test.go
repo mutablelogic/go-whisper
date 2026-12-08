@@ -31,3 +31,40 @@ func Test_Opts_001(t *testing.T) {
 		assert.Nil(o.Tracer())
 	}
 }
+
+func Test_Opts_002(t *testing.T) {
+	// A request's window and gap replace the options', and a gap shorter
+	// than the pause shortens it
+	assert := assert.New(t)
+	opts, err := segmenter.Apply(segmenter.WithWindow(time.Minute))
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	ptr := func(d time.Duration) *time.Duration { return &d }
+
+	same, err := opts.For(nil, nil)
+	if assert.NoError(err) {
+		window, pause, gap := segmenter.Durations(same)
+		assert.Equal([]time.Duration{time.Minute, segmenter.DefaultPause, segmenter.DefaultGap}, []time.Duration{window, pause, gap})
+	}
+	live, err := opts.For(ptr(10*time.Second), ptr(300*time.Millisecond))
+	if assert.NoError(err) {
+		window, pause, gap := segmenter.Durations(live)
+		assert.Equal([]time.Duration{10 * time.Second, 300 * time.Millisecond, 300 * time.Millisecond}, []time.Duration{window, pause, gap})
+	}
+	longer, err := opts.For(nil, ptr(2*time.Second))
+	if assert.NoError(err) {
+		_, pause, gap := segmenter.Durations(longer)
+		assert.Equal([]time.Duration{segmenter.DefaultPause, 2 * time.Second}, []time.Duration{pause, gap})
+	}
+
+	// The options themselves are unchanged
+	window, _, gap := segmenter.Durations(opts)
+	assert.Equal([]time.Duration{time.Minute, segmenter.DefaultGap}, []time.Duration{window, gap})
+
+	// Out of range
+	for _, d := range [][2]*time.Duration{{ptr(500 * time.Millisecond), nil}, {nil, ptr(50 * time.Millisecond)}} {
+		_, err := opts.For(d[0], d[1])
+		assert.ErrorIs(err, httpresponse.ErrBadRequest)
+	}
+}

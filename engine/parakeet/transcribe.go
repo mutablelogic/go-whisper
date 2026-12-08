@@ -54,6 +54,11 @@ func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.Transcri
 		return httpresponse.ErrBadRequest.With("model can't diarize")
 	}
 
+	opts, err := m.opts.For(req.Window, req.Gap)
+	if err != nil {
+		return err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if m.ctx == nil {
@@ -93,7 +98,7 @@ func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.Transcri
 	})
 
 	// Run the model on each window of the audio, as it's read
-	err = m.opts.Windows(ctx, r, sys.SampleRate, func(at time.Duration, samples []float32) (err error) {
+	err = opts.Windows(ctx, r, sys.SampleRate, func(at time.Duration, samples []float32) (err error) {
 		duration := time.Duration(len(samples)) * time.Second / sys.SampleRate
 		_, endSpan := otel.StartSpan(m.opts.Tracer(), ctx, "parakeet.Window",
 			attribute.String("start", at.String()),

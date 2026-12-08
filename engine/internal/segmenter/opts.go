@@ -128,6 +128,26 @@ func WithSilence(pause, gap time.Duration, threshold float64) Opt {
 	}
 }
 
+// For returns the options for a request, with its window and gap when
+// they aren't nil, as WithWindow and WithSilence set them. A gap shorter
+// than the pause shortens the pause too, so the gap can end a window.
+func (o *Opts) For(window, gap *time.Duration) (*Opts, error) {
+	opts := *o
+	if window != nil {
+		if err := WithWindow(*window)(&opts); err != nil {
+			return nil, err
+		}
+	}
+	if gap != nil {
+		if *gap < minPause {
+			return nil, httpresponse.ErrBadRequest.Withf("gap must be at least %v, got %v", minPause, *gap)
+		}
+		opts.gap = *gap
+		opts.pause = min(opts.pause, *gap)
+	}
+	return &opts, nil
+}
+
 // WithTracer sets the tracer of an engine's and its models' methods, with a
 // span for each window of audio the model runs on. Without it, or when it's
 // nil, they aren't traced.

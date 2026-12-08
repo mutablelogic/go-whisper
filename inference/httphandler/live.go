@@ -54,6 +54,12 @@ const (
 	// liveSampleRate is the sample rate of live audio, as mono signed
 	// 16-bit little-endian samples
 	liveSampleRate = 16000
+
+	// liveWindow and liveGap are the window and gap of live audio, unless
+	// the request sets them, so its text is returned soon after it's
+	// spoken: at most a window later, and a gap after a pause
+	liveWindow = "10s"
+	liveGap    = "500ms"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -72,9 +78,16 @@ func liveHandler(manager *inference.Manager, kind schema.Capability) httprespons
 		defer audio.Close()
 
 		// Run the task until the audio ends
+		query := r.URL.Query()
+		if !query.Has("window") {
+			query.Set("window", liveWindow)
+		}
+		if !query.Has("gap") {
+			query.Set("gap", liveGap)
+		}
 		events := &socketEvents{ws: ws}
 		t := &transcription{manager: manager, kind: kind, events: events}
-		if err := t.run(ctx, r.URL.Query(), audio); err != nil {
+		if err := t.run(ctx, query, audio); err != nil {
 			response := gowhisper.ErrResponse(err)
 			events.Write(schema.EventError, response)
 			return statusError{status: httpresponse.Err(response.Code), reason: response.Reason}

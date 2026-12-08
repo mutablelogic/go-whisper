@@ -182,3 +182,26 @@ func liveNames(events []liveEvent) []string {
 	}
 	return names
 }
+
+func Test_Live_007(t *testing.T) {
+	// Live audio has a short window and gap, unless the query sets them
+	assert := assert.New(t)
+	server := newServer(t)
+	for _, path := range []string{"/api/transcribe?model=one", "/api/transcribe?model=one&window=20s&gap=300ms"} {
+		conn := dialLive(t, server.URL+path)
+		sendAudio(t, conn, "hello\n", "")
+		_, code := readLive(t, conn)
+		assert.Equal(websocket.StatusNormalClosure, code, path)
+	}
+	requests := server.engine.Requests()
+	if assert.Len(requests, 2) {
+		got := map[time.Duration]time.Duration{}
+		for _, r := range requests {
+			req := r.(schema.TranscribeRequest)
+			if assert.NotNil(req.Window) && assert.NotNil(req.Gap) {
+				got[*req.Window] = *req.Gap
+			}
+		}
+		assert.Equal(map[time.Duration]time.Duration{10 * time.Second: 500 * time.Millisecond, 20 * time.Second: 300 * time.Millisecond}, got)
+	}
+}
