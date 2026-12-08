@@ -206,8 +206,35 @@ func Test_Transcribe_008(t *testing.T) {
 	}
 }
 
+func Test_Transcribe_009(t *testing.T) {
+	// A transcribe task runs with the model
+	assert := assert.New(t)
+	model := load(t, modelTiny).(gowhisper.Transcriber)
+	task := gowhisper.NewTranscribeTask(model, open(t, sampleEN), schema.TranscribeRequest{}, nil)
+	ctx := &taskContext{Context: context.Background()}
+	if assert.NoError(task.Run(ctx)) {
+		if result, ok := ctx.result.(schema.Transcription); assert.True(ok) {
+			assert.Equal(string(schema.CapabilityTranscribe), result.Task)
+			assert.Contains(words(result.Segments), jfk)
+			assert.Greater(time.Duration(result.Duration), 10*time.Second)
+			assert.Equal(uint64(time.Duration(result.Duration).Milliseconds()), ctx.progress)
+		}
+	}
+	assert.NoError(task.Delete())
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
+
+// taskContext keeps the last progress and result
+type taskContext struct {
+	context.Context
+	progress uint64
+	result   any
+}
+
+func (c *taskContext) Progress(current, _ uint64) { c.progress = current }
+func (c *taskContext) Result(v any)               { c.result = v }
 
 // load returns a model, downloaded when it isn't there, unloaded after the test
 func load(t *testing.T, name string, opt ...whisper.Opt) gowhisper.Instance {
