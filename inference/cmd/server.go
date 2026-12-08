@@ -30,8 +30,8 @@ import (
 // Flags are which engines load models, and how they do it
 type Flags struct {
 	Whisper       bool          `name:"whisper" default:"true" negatable:"" help:"Load whisper.cpp's speech to text models"`
-	WhisperVAD    string        `name:"whisper-vad" enum:"none,quality,low-bitrate,aggressive,very-aggressive" default:"none" help:"How aggressively voice activity detection decides audio isn't speech, or none, when silence is quiet audio"`
-	WhisperWindow time.Duration `name:"whisper-window" default:"30s" help:"The longest audio whisper.cpp runs on at once, between 1s and 30s"`
+	WhisperVAD    string        `name:"whisper-vad" enum:"none, quality, low-bitrate, aggressive, very-aggressive" default:"none" help:"How readily voice activity detection decides audio isn't speech: ${enum}"`
+	WhisperWindow time.Duration `name:"whisper-window" default:"5m" help:"The longest audio whisper.cpp runs on at once, between 1s and 30m. Shorter returns segments sooner"`
 }
 
 ///////////////////////////////////////////////////////////////////////////////

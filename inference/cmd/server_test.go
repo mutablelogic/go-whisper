@@ -38,7 +38,7 @@ func Test_Flags_001(t *testing.T) {
 	assert := assert.New(t)
 	flags, err := parse(t)
 	if assert.NoError(err) {
-		assert.Equal(cmd.Flags{Whisper: true, WhisperVAD: "none", WhisperWindow: 30 * time.Second}, flags)
+		assert.Equal(cmd.Flags{Whisper: true, WhisperVAD: "none", WhisperWindow: 5 * time.Minute}, flags)
 	}
 	flags, err = parse(t, "--no-whisper", "--whisper-vad", "aggressive", "--whisper-window", "10s")
 	if assert.NoError(err) {
@@ -84,7 +84,7 @@ func Test_WithInferenceManager_005(t *testing.T) {
 	assert.NoError(flags.WithInferenceManager(ctx, nil, test.NewTaskManager(t), func(server.Cmd, *inference.Manager) error {
 		return nil
 	}))
-	assert.Contains(buf.String(), "level=INFO msg=engine name=whisper vad=none window=30s")
+	assert.Contains(buf.String(), "level=INFO msg=engine name=whisper vad=none window=5m0s")
 }
 
 func Test_WithInferenceManager_002(t *testing.T) {
@@ -92,8 +92,8 @@ func Test_WithInferenceManager_002(t *testing.T) {
 	assert := assert.New(t)
 	for _, flags := range []cmd.Flags{
 		{Whisper: false},
-		{Whisper: true, WhisperVAD: "loud", WhisperWindow: 30 * time.Second},
-		{Whisper: true, WhisperVAD: "none", WhisperWindow: time.Minute},
+		{Whisper: true, WhisperVAD: "loud", WhisperWindow: 5 * time.Minute},
+		{Whisper: true, WhisperVAD: "none", WhisperWindow: time.Hour},
 	} {
 		err := flags.WithInferenceManager(inDir(context.Background(), t.TempDir()), nil, test.NewTaskManager(t), func(server.Cmd, *inference.Manager) error {
 			t.Error("the function isn't called")

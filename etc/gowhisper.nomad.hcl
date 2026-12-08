@@ -118,7 +118,7 @@ variable "whisper" {
   })
   default = {
     vad    = "none"
-    window = "30s"
+    window = "5m"
   }
 }
 

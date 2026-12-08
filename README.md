@@ -62,8 +62,8 @@ Docker images [are available](https://github.com/orgs/mutablelogic/packages?repo
 | `--http.addr` | Listen address, or `GOWHISPER_ADDR` | `localhost:8084` |
 | `--http.prefix` | The API's path | `/api` |
 | `--[no-]whisper` | Load whisper.cpp's models | on |
-| `--whisper-vad` | Voice activity detection: `none`, `quality`, `low-bitrate`, `aggressive`, `very-aggressive` | `none` |
-| `--whisper-window` | The longest audio whisper.cpp runs on at once, 1s to 30s | `30s` |
+| `--whisper-vad` | Voice activity detection, which decides audio isn't speech: `none`, `quality`, `low-bitrate`, `aggressive` or `very-aggressive` | `none` |
+| `--whisper-window` | The longest audio whisper.cpp runs on at once, 1s to 30m. Shorter returns segments sooner | `5m` |
 | `--debug` | Debug logging | |
 
 Use `gowhisper run --help` for the rest.
