@@ -6,7 +6,6 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 
 	// Packages
@@ -38,9 +37,11 @@ const tasksDir = "tasks"
 // with the manager, and the command, whose context is cancelled when the
 // manager stops running with an error. Tasks which were queued or running
 // when the server last stopped are set to an error. The manager runs until
-// the function returns, when the running tasks are cancelled, and waited
-// for. The server isn't used yet: it's for the tasks' HTTP API.
-func (flags *Flags) WithTaskManager(ctx server.Cmd, runner *cmd.RunServer, fn func(server.Cmd, *task.Manager) error) (result error) {
+// the function returns, or the command's context is cancelled, when the
+// running tasks are cancelled, and waited for, so requests waiting for them
+// finish, rather than holding up the server's shutdown.
+// The server isn't used yet: it's for the tasks' HTTP API.
+func (flags *Flags) WithTaskManager(ctx server.Cmd, runner *cmd.RunServer, fn func(server.Cmd, *task.Manager) error) error {
 	data, err := ctx.DataDir()
 	if err != nil {
 		return err
@@ -53,12 +54,11 @@ func (flags *Flags) WithTaskManager(ctx server.Cmd, runner *cmd.RunServer, fn fu
 	if err != nil {
 		return err
 	}
-	defer func() {
-		result = errors.Join(result, manager.Close())
-	}()
 
 	// Run the manager, and the function, until the function returns, or the
-	// manager stops with an error, which cancels the function's context
+	// manager stops with an error, which cancels the function's context. The
+	// manager stops when the command's context is cancelled too, which
+	// cancels the running tasks.
 	group, errctx := errgroup.WithContext(ctx.Context())
 	runCtx, cancel := context.WithCancel(errctx)
 	group.Go(func() error {

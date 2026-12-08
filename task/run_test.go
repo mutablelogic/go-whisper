@@ -7,14 +7,22 @@ import (
 
 	// Packages
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
-	test "github.com/mutablelogic/go-whisper/test"
+	task "github.com/mutablelogic/go-whisper/task"
+	file "github.com/mutablelogic/go-whisper/task/store/file"
 	assert "github.com/stretchr/testify/assert"
 )
 
 func Test_Run_001(t *testing.T) {
 	// Run runs once at a time, until the context is cancelled
 	assert := assert.New(t)
-	manager := test.NewTaskManager(t)
+	store, err := file.New(t.TempDir())
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	manager, err := task.New(store)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
 	assert.False(manager.Running())
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error)

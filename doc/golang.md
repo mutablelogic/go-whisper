@@ -53,7 +53,12 @@ func main() {
  if err != nil {
   log.Fatal(err)
  }
- defer tasks.Close()
+
+ // The task manager runs until its context is cancelled, when it cancels
+ // the tasks which are running
+ ctx, cancel := context.WithCancel(context.Background())
+ defer cancel()
+ go tasks.Run(ctx, nil)
 
  // An inference manager, which runs tasks on engines
  manager, err := inference.New("build/models", tasks, inference.WithEngine(engine))

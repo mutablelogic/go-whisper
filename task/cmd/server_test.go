@@ -116,6 +116,30 @@ func Test_WithTaskManager_004(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+func Test_WithTaskManager_005(t *testing.T) {
+	// A running task is cancelled as soon as the command's context is,
+	// before the function returns
+	assert := assert.New(t)
+	var flags cmd.Flags
+	parent, cancel := context.WithCancel(context.Background())
+	err := flags.WithTaskManager(inDir(parent, t.TempDir()), nil, func(ctx server.Cmd, m *task.Manager) error {
+		record, err := m.Add(context.Background(), test.NewTask("transcribe", nil, func(ctx gowhisper.TaskContext) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}))
+		if !assert.NoError(err) {
+			return err
+		}
+		cancel()
+		record, err = m.Wait(context.Background(), record.Id)
+		if assert.NoError(err) {
+			assert.Equal(schema.StateCancelled, record.State)
+		}
+		return nil
+	})
+	assert.NoError(err)
+}
+
 func Test_WithTaskManager_003(t *testing.T) {
 	// There's no manager without a data folder
 	var flags cmd.Flags

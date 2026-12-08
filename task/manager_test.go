@@ -145,12 +145,12 @@ func Test_Manager_004(t *testing.T) {
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	defer one.Close()
+	defer test.RunTaskManager(t, one)()
 	two, err := task.New(store)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	defer two.Close()
+	defer test.RunTaskManager(t, two)()
 
 	fake := test.NewTask("transcribe", nil, block)
 	record, err := one.Add(context.Background(), fake)
@@ -171,10 +171,18 @@ func Test_Manager_004(t *testing.T) {
 }
 
 func Test_Manager_005(t *testing.T) {
-	// A running task is cancelled when it's deleted, or the manager closes,
-	// and then no more are added
+	// A running task is cancelled when it's deleted, or the manager stops
+	// running, and then no more are added, and it doesn't run again
 	assert := assert.New(t)
-	manager := test.NewTaskManager(t)
+	store, err := file.New(t.TempDir())
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	manager, err := task.New(store)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	stop := test.RunTaskManager(t, manager)
 	first := test.NewTask("transcribe", nil, block)
 	record, err := manager.Add(context.Background(), first)
 	if !assert.NoError(err) {
@@ -193,7 +201,8 @@ func Test_Manager_005(t *testing.T) {
 		t.FailNow()
 	}
 	running(t, manager, record.Id)
-	assert.NoError(manager.Close())
+	stop()
+	assert.False(manager.Running())
 	assert.Equal(1, second.Deletes())
 	record, err = manager.Get(context.Background(), record.Id)
 	if assert.NoError(err) {
@@ -201,6 +210,7 @@ func Test_Manager_005(t *testing.T) {
 	}
 	_, err = manager.Add(context.Background(), test.NewTask("transcribe", nil, block))
 	assert.ErrorIs(err, httpresponse.ErrConflict)
+	assert.ErrorIs(manager.Run(context.Background(), nil), httpresponse.ErrConflict)
 }
 
 func Test_Manager_006(t *testing.T) {
@@ -225,7 +235,7 @@ func Test_Manager_006(t *testing.T) {
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	defer manager.Close()
+	defer test.RunTaskManager(t, manager)()
 	for _, id := range []uuid.UUID{queued.Id, running.Id} {
 		record, err := manager.Get(ctx, id)
 		if assert.NoError(err) {
