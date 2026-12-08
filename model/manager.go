@@ -2,12 +2,12 @@
 package model
 
 import (
-	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
 
 	// Packages
+	client "github.com/mutablelogic/go-client"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 )
 
@@ -18,9 +18,8 @@ import (
 // manifest of its files
 type Manager struct {
 	*opts
-	dir      string
-	endpoint string       // Where hf:// files are pulled from
-	client   *http.Client // Pulls files
+	dir    string
+	client *client.Client // Pulls files
 
 	mu      sync.Mutex
 	pulling map[string]chan struct{} // Locks each model's folder
@@ -46,12 +45,21 @@ func New(dir string, opt ...Opt) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	// The client pulls from Hugging Face, unless its options say otherwise
+	clientOpts := []client.ClientOpt{client.OptEndpoint(defaultEndpoint)}
+	if o.tracer != nil {
+		clientOpts = append(clientOpts, client.OptTracer(o.tracer))
+	}
+	c, err := client.New(append(clientOpts, o.clientOpts...)...)
+	if err != nil {
+		return nil, err
+	}
 	return &Manager{
-		opts:     o,
-		dir:      dir,
-		endpoint: defaultEndpoint,
-		client:   http.DefaultClient,
-		pulling:  make(map[string]chan struct{}),
+		opts:    o,
+		dir:     dir,
+		client:  c,
+		pulling: make(map[string]chan struct{}),
 	}, nil
 }
 

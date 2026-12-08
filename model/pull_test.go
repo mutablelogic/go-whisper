@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	// Packages
+	client "github.com/mutablelogic/go-client"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	model "github.com/mutablelogic/go-whisper/model"
 	schema "github.com/mutablelogic/go-whisper/schema"
@@ -223,6 +224,29 @@ func Test_Pull_007(t *testing.T) {
 	assert.NoError(err)
 }
 
+func Test_Pull_008(t *testing.T) {
+	// The client's options are the manager's, such as a token
+	assert := assert.New(t)
+	_, err := model.New(t.TempDir(), model.WithClientOpts(client.OptEndpoint("not a url")))
+	assert.Error(err)
+
+	hub := newHub(t)
+	hub.add("owner/repo/a.bin", "aaaa", true)
+	manager, err := model.New(t.TempDir(), model.WithClientOpts(client.OptEndpoint(hub.url), client.OptReqToken(client.Token{Scheme: "Bearer", Value: "secret"})))
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	_, err = manager.PullModel(context.Background(), &schema.Model{Id: "one", Files: urls("hf://owner/repo/a.bin")}, nil)
+	assert.NoError(err)
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	if assert.NotEmpty(hub.auth) {
+		for _, auth := range hub.auth {
+			assert.Equal("Bearer secret", auth)
+		}
+	}
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
@@ -236,6 +260,7 @@ type hub struct {
 	get       map[string]int
 	served    map[string]int // Bytes served
 	abort     map[string]int // Aborts the next download after this many bytes
+	auth      []string       // The Authorization header of each request
 	noRange   bool           // Ignores ranges
 	url       string
 }
@@ -274,6 +299,7 @@ func (h *hub) gets() map[string]int {
 func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.auth = append(h.auth, r.Header.Get("Authorization"))
 	if path, ok := strings.CutPrefix(r.URL.Path, "/cdn/"); ok {
 		h.serve(w, r, path)
 		return
@@ -352,11 +378,10 @@ func (h *hub) bytes(path string) int {
 func newManager(t *testing.T, h *hub) (*model.Manager, string) {
 	t.Helper()
 	dir := t.TempDir()
-	manager, err := model.New(dir)
+	manager, err := model.New(dir, model.WithClientOpts(client.OptEndpoint(h.url)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	model.SetEndpoint(manager, h.url)
 	t.Cleanup(func() { manager.Close() })
 	return manager, dir
 }

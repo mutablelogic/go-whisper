@@ -9,14 +9,12 @@ import (
 	"fmt"
 	"hash"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -188,46 +186,6 @@ func (m *Manager) lock(ctx context.Context, dir string) (func(), error) {
 	}
 }
 
-// resolve returns where a file is pulled from
-func (m *Manager) resolve(src *source) string {
-	segments := strings.Split(src.path, "/")
-	for i, segment := range segments {
-		segments[i] = url.PathEscape(segment)
-	}
-	return m.endpoint + "/" + url.PathEscape(src.owner) + "/" + url.PathEscape(src.repo) + "/resolve/main/" + strings.Join(segments, "/")
-}
-
-// head sets a file's size and sha256 when the repository says what they are
-func (m *Manager) head(ctx context.Context, src *source) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, m.resolve(src), nil)
-	if err != nil {
-		return err
-	}
-	// Large files redirect, and the redirect has their size and hash
-	client := *m.client
-	client.CheckRedirect = func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	resp.Body.Close()
-	if err := status(resp, src); err != nil {
-		return err
-	}
-	if size, err := strconv.ParseUint(resp.Header.Get("X-Linked-Size"), 10, 64); err == nil {
-		src.size = size
-	} else if resp.StatusCode == http.StatusOK && resp.ContentLength > 0 {
-		src.size = uint64(resp.ContentLength)
-	}
-	// Small files' ETag is a git hash, not their sha256
-	if etag := strings.Trim(resp.Header.Get("X-Linked-Etag"), `"`); reSHA256.MatchString(etag) {
-		src.sha256 = etag
-	}
-	return nil
-}
-
 // pull pulls a file into a model's folder, unless it's there already, and
 // returns its entry in the manifest
 func (m *Manager) pull(ctx context.Context, dir string, src *source, progress *progress) (*schema.ModelFile, error) {
@@ -292,44 +250,6 @@ func (m *Manager) pull(ctx context.Context, dir string, src *source, progress *p
 	return file, nil
 }
 
-// get appends a file to the partial file, which has offset bytes already,
-// and returns its size. It starts again when the server doesn't resume.
-func (m *Manager) get(ctx context.Context, src *source, f *os.File, h hash.Hash, offset int64, progress *progress) (int64, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.resolve(src), nil)
-	if err != nil {
-		return 0, err
-	}
-	if offset > 0 {
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
-	}
-	resp, err := m.client.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-	switch {
-	case offset > 0 && resp.StatusCode == http.StatusRequestedRangeNotSatisfiable:
-		// The partial file is the whole file
-		return offset, nil
-	case offset > 0 && resp.StatusCode == http.StatusPartialContent:
-		if !strings.HasPrefix(resp.Header.Get("Content-Range"), fmt.Sprintf("bytes %d-", offset)) {
-			return 0, httpresponse.ErrGatewayError.Withf("%q resumed from the wrong place: %q", src.url, resp.Header.Get("Content-Range"))
-		}
-	case resp.StatusCode == http.StatusOK:
-		progress.sub(uint64(offset))
-		if offset, err = restart(f, h); err != nil {
-			return 0, err
-		}
-	default:
-		if err := status(resp, src); err != nil {
-			return 0, err
-		}
-		return 0, httpresponse.ErrGatewayError.Withf("%q: %s", src.url, resp.Status)
-	}
-	n, err := io.Copy(io.MultiWriter(f, h, progress), resp.Body)
-	return offset + n, err
-}
-
 // restart empties a partial file, and resets its hash
 func restart(f *os.File, h hash.Hash) (int64, error) {
 	h.Reset()
@@ -338,20 +258,6 @@ func restart(f *os.File, h hash.Hash) (int64, error) {
 	}
 	_, err := f.Seek(0, io.SeekStart)
 	return 0, err
-}
-
-// status returns an error unless a response is a success or a redirect
-func status(resp *http.Response, src *source) error {
-	switch {
-	case resp.StatusCode < 400:
-		return nil
-	case resp.StatusCode == http.StatusNotFound:
-		return httpresponse.ErrNotFound.Withf("%q", src.url)
-	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
-		return httpresponse.ErrForbidden.Withf("%q: %s", src.url, resp.Status)
-	default:
-		return httpresponse.ErrGatewayError.Withf("%q: %s", src.url, resp.Status)
-	}
 }
 
 // hashFile returns the sha256 of a file
