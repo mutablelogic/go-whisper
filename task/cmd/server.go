@@ -1,0 +1,72 @@
+//go:build !client
+
+// Package cmd has the task manager's flags, which create the manager over
+// a store of its tasks' records, for a server
+package cmd
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+
+	// Packages
+	server "github.com/mutablelogic/go-server"
+	cmd "github.com/mutablelogic/go-server/pkg/cmd"
+	task "github.com/mutablelogic/go-whisper/task"
+	file "github.com/mutablelogic/go-whisper/task/store/file"
+	errgroup "golang.org/x/sync/errgroup"
+)
+
+///////////////////////////////////////////////////////////////////////////////
+// TYPES
+
+// Flags are how tasks are run, which have none yet
+type Flags struct{}
+
+///////////////////////////////////////////////////////////////////////////////
+// GLOBALS
+
+// tasksDir is the folder in the command's data folder which the tasks'
+// records are in
+const tasksDir = "tasks"
+
+///////////////////////////////////////////////////////////////////////////////
+// PUBLIC METHODS
+
+// WithTaskManager creates the task manager, whose tasks' records are in the
+// command's data folder, with the command's tracer, and calls the function
+// with the manager, and the command, whose context is cancelled when the
+// manager stops running with an error. Tasks which were queued or running
+// when the server last stopped are set to an error. The manager runs until
+// the function returns, when the running tasks are cancelled, and waited
+// for. The server isn't used yet: it's for the tasks' HTTP API.
+func (flags *Flags) WithTaskManager(ctx server.Cmd, runner *cmd.RunServer, fn func(server.Cmd, *task.Manager) error) (result error) {
+	data, err := ctx.DataDir()
+	if err != nil {
+		return err
+	}
+	store, err := file.New(filepath.Join(data, tasksDir))
+	if err != nil {
+		return err
+	}
+	manager, err := task.New(store, task.WithTracer(ctx.Tracer()))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		result = errors.Join(result, manager.Close())
+	}()
+
+	// Run the manager, and the function, until the function returns, or the
+	// manager stops with an error, which cancels the function's context
+	group, errctx := errgroup.WithContext(ctx.Context())
+	runCtx, cancel := context.WithCancel(errctx)
+	group.Go(func() error {
+		return manager.Run(runCtx, ctx.Logger())
+	})
+	group.Go(func() error {
+		defer cancel()
+		return fn(ctx.WithContext(errctx), manager)
+	})
+	return group.Wait()
+}

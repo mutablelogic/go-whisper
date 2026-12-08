@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -28,6 +29,7 @@ type Manager struct {
 	running map[uuid.UUID]*entry
 	closed  bool
 	wg      sync.WaitGroup
+	loop    atomic.Bool // While Run runs
 }
 
 // entry is a task which is running
