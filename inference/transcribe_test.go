@@ -146,7 +146,7 @@ func newManager(t *testing.T, engines ...*test.Engine) *inference.Manager {
 	for _, engine := range engines {
 		opts = append(opts, inference.WithEngine(engine))
 	}
-	manager, err := inference.New(test.NewTaskManager(t), opts...)
+	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), opts...)
 	if err != nil {
 		t.Fatal(err)
 	}

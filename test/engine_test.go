@@ -34,10 +34,10 @@ func Test_Engine_002(t *testing.T) {
 	assert := assert.New(t)
 	engine := test.NewEngine("fake")
 	ctx := context.Background()
-	_, err := engine.Load(ctx, &schema.Model{Path: test.ModelFail})
+	_, err := engine.Load(ctx, &schema.Model{Id: test.ModelFail})
 	assert.Error(err)
 	for path, can := range map[string][2]bool{"one": {true, true}, test.ModelTranscriber: {true, false}, test.ModelNone: {false, false}} {
-		instance, err := engine.Load(ctx, &schema.Model{Path: path})
+		instance, err := engine.Load(ctx, &schema.Model{Id: path})
 		if assert.NoError(err) {
 			_, transcribes := instance.(gowhisper.Transcriber)
 			_, translates := instance.(gowhisper.Translator)
@@ -54,7 +54,7 @@ func Test_Engine_003(t *testing.T) {
 	// translates it into upper case
 	assert := assert.New(t)
 	engine := test.NewEngine("fake")
-	instance, err := engine.Load(context.Background(), &schema.Model{Path: "one"})
+	instance, err := engine.Load(context.Background(), &schema.Model{Id: "one"})
 	if !assert.NoError(err) {
 		t.FailNow()
 	}

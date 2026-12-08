@@ -96,22 +96,23 @@ func Test_Transcribe_004(t *testing.T) {
 	cancel()
 	assert.ErrorIs(model.Transcribe(ctx, open(t, sampleEN), schema.TranscribeRequest{}, nil), context.Canceled)
 
-	// Cancelled while running: it stops in less than half the time of a
-	// whole run
+	// Cancelled while running: a window can't be stopped part way, so
+	// time one window (the 20s clip), then cancel the whole sample (four
+	// windows) early: it stops within two windows
 	start := time.Now()
-	assert.NoError(model.Transcribe(context.Background(), open(t, sampleFR), schema.TranscribeRequest{}, nil))
-	whole := time.Since(start)
-	ctx, cancel = context.WithTimeout(context.Background(), whole/10)
+	assert.NoError(model.Transcribe(context.Background(), frenchClip(t), schema.TranscribeRequest{}, nil))
+	window := time.Since(start)
+	ctx, cancel = context.WithTimeout(context.Background(), window/10)
 	defer cancel()
 	start = time.Now()
 	assert.ErrorIs(model.Transcribe(ctx, open(t, sampleFR), schema.TranscribeRequest{}, nil), context.DeadlineExceeded)
-	t.Log("whole run", whole, "cancelled after", time.Since(start))
-	assert.Less(time.Since(start), whole/2)
+	t.Log("one window", window, "cancelled after", time.Since(start))
+	assert.Less(time.Since(start), 2*window)
 
 	// fn's error is returned as it is, and stops the transcription
 	for _, stop := range []error{errors.New("stop"), io.EOF} {
 		calls := 0
-		assert.ErrorIs(model.Transcribe(context.Background(), open(t, sampleFR), schema.TranscribeRequest{}, func(*schema.Segment) error {
+		assert.ErrorIs(model.Transcribe(context.Background(), frenchClip(t), schema.TranscribeRequest{}, func(*schema.Segment) error {
 			calls++
 			return stop
 		}), stop)
@@ -142,10 +143,10 @@ func Test_Transcribe_006(t *testing.T) {
 	// A multilingual model transcribes French, and translates it into English
 	assert := assert.New(t)
 	model := load(t, modelTinyMulti)
-	french, err := transcribe(model.(gowhisper.Transcriber), open(t, sampleFR), schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Language: ptr("fr")}})
+	french, err := transcribe(model.(gowhisper.Transcriber), frenchClip(t), schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Language: ptr("fr")}})
 	assert.NoError(err)
 	var english []*schema.Segment
-	assert.NoError(model.(gowhisper.Translator).Translate(context.Background(), open(t, sampleFR), schema.TranslateRequest{Language: ptr("fr")}, func(s *schema.Segment) error {
+	assert.NoError(model.(gowhisper.Translator).Translate(context.Background(), frenchClip(t), schema.TranslateRequest{Language: ptr("fr")}, func(s *schema.Segment) error {
 		english = append(english, s)
 		return nil
 	}))
@@ -157,16 +158,16 @@ func Test_Transcribe_006(t *testing.T) {
 }
 
 func Test_Transcribe_007(t *testing.T) {
-	// Runs are on 30 seconds of audio at most, and the prompt is for the
+	// Runs are on the window of audio at most, and the prompt is for the
 	// first run only: the text so far is the context for the next
 	assert := assert.New(t)
-	model := load(t, modelTiny).(gowhisper.Transcriber)
+	model := load(t, modelTiny, whisper.WithWindow(10*time.Second)).(gowhisper.Transcriber)
 	var prompts []string
 	whisper.OnRun(t, func(prompt string, audio time.Duration) {
 		prompts = append(prompts, prompt)
-		assert.LessOrEqual(audio, 30*time.Second)
+		assert.LessOrEqual(audio, 10*time.Second)
 	})
-	_, err := transcribe(model, open(t, sampleFR), schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Prompt: ptr("Olivier")}})
+	_, err := transcribe(model, frenchClip(t), schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Prompt: ptr("Olivier")}})
 	if assert.NoError(err) && assert.Greater(len(prompts), 1) {
 		assert.Equal("Olivier", prompts[0])
 		for _, prompt := range prompts[1:] {
@@ -180,17 +181,18 @@ func Test_Transcribe_008(t *testing.T) {
 	// transcribed, and voice activity detection
 	assert := assert.New(t)
 	for _, test := range []struct {
-		opt    []whisper.Opt
-		parts  []any
-		runs   int
-		window time.Duration
+		opt     []whisper.Opt
+		parts   []any
+		runs    int
+		atLeast bool // At least runs, rather than exactly
+		window  time.Duration
 	}{
-		{nil, []any{sampleEN, 3 * time.Second, sampleEN}, 2, 12 * time.Second},
-		{[]whisper.Opt{whisper.WithSilence(0, 5*time.Second, 0)}, []any{sampleEN, 3 * time.Second, sampleEN}, 1, 30 * time.Second},
-		{[]whisper.Opt{whisper.WithWindow(10 * time.Second)}, []any{sampleFR}, 10, 10 * time.Second},
+		{nil, []any{sampleEN, 3 * time.Second, sampleEN}, 2, false, 12 * time.Second},
+		{[]whisper.Opt{whisper.WithSilence(0, 5*time.Second, 0)}, []any{sampleEN, 3 * time.Second, sampleEN}, 1, false, 30 * time.Second},
+		{[]whisper.Opt{whisper.WithWindow(10 * time.Second)}, []any{clip{sampleFR, 20 * time.Second}}, 2, true, 10 * time.Second},
 		// Hum is only silence with voice activity detection
-		{nil, []any{sampleEN, hum(3 * time.Second), sampleEN}, 1, 30 * time.Second},
-		{[]whisper.Opt{whisper.WithVAD(whisper.VADVeryAggressive)}, []any{sampleEN, hum(3 * time.Second), sampleEN}, 2, 12 * time.Second},
+		{nil, []any{sampleEN, hum(3 * time.Second), sampleEN}, 1, false, 30 * time.Second},
+		{[]whisper.Opt{whisper.WithVAD(whisper.VADVeryAggressive)}, []any{sampleEN, hum(3 * time.Second), sampleEN}, 2, false, 12 * time.Second},
 	} {
 		model := load(t, modelTiny, test.opt...).(gowhisper.Transcriber)
 		var runs []time.Duration
@@ -199,7 +201,7 @@ func Test_Transcribe_008(t *testing.T) {
 		assert.NoError(err)
 		t.Log(runs)
 		assert.GreaterOrEqual(len(runs), test.runs)
-		if test.runs < 10 {
+		if !test.atLeast {
 			assert.Len(runs, test.runs)
 		}
 		for _, run := range runs {
@@ -215,7 +217,7 @@ func Test_Transcribe_009(t *testing.T) {
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	manager, err := inference.New(test.NewTaskManager(t), inference.WithEngine(engine))
+	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(engine))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -253,7 +255,7 @@ func load(t *testing.T, name string, opt ...whisper.Opt) gowhisper.Instance {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := engine.Load(context.Background(), &schema.Model{Path: name})
+	model, err := engine.Load(context.Background(), fileModel(name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,6 +276,19 @@ func open(t *testing.T, path string) io.Reader {
 
 // hum is a part of audio which is mains hum, not speech
 type hum time.Duration
+
+// clip is a part of audio which is the start of a file
+type clip struct {
+	path string
+	d    time.Duration
+}
+
+// frenchClip returns the first 20 seconds of the French sample, which is
+// long enough for the tests which don't need all of it
+func frenchClip(t *testing.T) io.Reader {
+	t.Helper()
+	return audioOf(t, clip{sampleFR, 20 * time.Second})
+}
 
 // audioOf returns a WAV file of the parts in order: a file's samples for a
 // path, silence for a duration, or hum. The files have the same format,
@@ -297,8 +312,14 @@ func audioOf(t *testing.T, parts ...any) io.Reader {
 					out.Data = append(out.Data, int(v))
 				}
 			}
-		case string:
-			data, err := os.ReadFile(part)
+		case clip, string:
+			path, d := "", time.Duration(0)
+			if c, ok := part.(clip); ok {
+				path, d = c.path, c.d
+			} else {
+				path = part.(string)
+			}
+			data, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -313,6 +334,9 @@ func audioOf(t *testing.T, parts ...any) io.Reader {
 				out.Data = append(out.Data, make([]int, int(d.Seconds()*float64(out.Format.SampleRate*out.Format.NumChannels)))...)
 			}
 			silence = silence[:0]
+			if n := int(d.Seconds() * float64(buf.Format.SampleRate*buf.Format.NumChannels)); d > 0 && n < len(buf.Data) {
+				buf.Data = buf.Data[:n]
+			}
 			out.Data = append(out.Data, buf.Data...)
 		}
 	}

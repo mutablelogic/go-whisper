@@ -48,6 +48,7 @@ func (e *Engine) Catalog(ctx context.Context) (_ []schema.Model, err error) {
 	result := make([]schema.Model, len(models))
 	for i, model := range models {
 		model.Capabilities = slices.Clone(model.Capabilities)
+		model.Files = slices.Clone(model.Files)
 		result[i] = model
 	}
 	return result, nil

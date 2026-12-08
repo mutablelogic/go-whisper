@@ -13,8 +13,8 @@ import (
 )
 
 func Test_Catalog_001(t *testing.T) {
-	// Each model has a unique id, its file is the end of its hf:// URL, and
-	// it's owned by the engine
+	// Each model has a unique id, one hf:// file named by its id, and it's
+	// owned by the engine
 	assert := assert.New(t)
 	models, err := catalog(t)
 	if !assert.NoError(err) || !assert.NotEmpty(models) {
@@ -25,9 +25,11 @@ func Test_Catalog_001(t *testing.T) {
 		assert.NotEmpty(model.Id)
 		assert.False(ids[model.Id], "duplicate id %q", model.Id)
 		ids[model.Id] = true
-		assert.Equal(model.Id+".bin", model.Path, model.Id)
-		assert.True(strings.HasPrefix(model.URL, "hf://"), model.Id)
-		assert.Equal(model.Path, path.Base(model.URL), model.Id)
+		assert.Empty(model.Path, model.Id)
+		if assert.Len(model.Files, 1, model.Id) {
+			assert.True(strings.HasPrefix(model.Files[0].URL, "hf://"), model.Id)
+			assert.Equal(model.Id+".bin", path.Base(model.Files[0].URL), model.Id)
+		}
 		assert.Equal(schema.EngineWhisper, model.OwnedBy, model.Id)
 	}
 }

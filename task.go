@@ -8,7 +8,8 @@ import (
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// Task is a unit of work
+// Task is a unit of work. It's abstract, so that the task manager can
+// schedule different kinds of tasks.
 type Task interface {
 	// MarshalJSON returns what the task was asked to do, such as its
 	// request, which is kept in its record

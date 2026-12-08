@@ -71,7 +71,6 @@ func NewEngine(name string, ids ...string) *Engine {
 	for _, id := range ids {
 		e.models = append(e.models, schema.Model{
 			Id:           id,
-			Path:         id,
 			Capabilities: []schema.Capability{schema.CapabilityTranscribe, schema.CapabilityTranslate, schema.CapabilityDiarize},
 		})
 	}
@@ -88,6 +87,17 @@ func (e *Engine) SetCapabilities(id string, capabilities ...schema.Capability) {
 	for i := range e.models {
 		if e.models[i].Id == id {
 			e.models[i].Capabilities = capabilities
+		}
+	}
+}
+
+// SetFiles sets where a model's files are pulled from
+func (e *Engine) SetFiles(id string, files ...schema.ModelFile) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i := range e.models {
+		if e.models[i].Id == id {
+			e.models[i].Files = files
 		}
 	}
 }
@@ -129,6 +139,7 @@ func (e *Engine) Catalog(ctx context.Context) ([]schema.Model, error) {
 	for i, model := range e.models {
 		model.OwnedBy = e.name
 		model.Capabilities = slices.Clone(model.Capabilities)
+		model.Files = slices.Clone(model.Files)
 		models[i] = model
 	}
 	return models, nil
@@ -140,7 +151,7 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (gowhisper.Insta
 	e.loads++
 	e.mu.Unlock()
 	time.Sleep(LoadTime)
-	switch model.Path {
+	switch model.Id {
 	case ModelFail:
 		return nil, errors.New("can't load")
 	case ModelTranscriber:
