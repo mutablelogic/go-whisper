@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 
 	// Packages
 	client "github.com/mutablelogic/go-client"
@@ -16,10 +17,13 @@ import (
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// audio is a request whose body is audio, which is sent as it's read
+// audio is a request whose body is audio, which is sent as it's read. It
+// closes the reader when it's an io.Closer, so a cancelled request's
+// upload doesn't wait on a reader which isn't read any more.
 type audio struct {
 	io.Reader
 	accept string
+	close  sync.Once
 }
 
 var _ client.Payload = (*audio)(nil)
@@ -30,7 +34,8 @@ var _ client.Payload = (*audio)(nil)
 // Transcribe transcribes the audio read from r with the request's model,
 // and returns the transcription. The audio is sent as it's read, and
 // transcribed as it's sent, and isn't timed out, but is cancelled with the
-// context, which cancels its task. When fn isn't nil, it's called with each
+// context, which cancels its task. r is closed when it's an io.Closer, as
+// the request ends. When fn isn't nil, it's called with each
 // segment as it's made.
 func (c *Client) Transcribe(ctx context.Context, r io.Reader, req schema.TranscribeRequest, fn SegmentFn) (*schema.Transcription, error) {
 	return c.transcribe(ctx, schema.CapabilityTranscribe, r, req.Model, req.Query(), fn)
@@ -56,7 +61,7 @@ func (c *Client) transcribe(ctx context.Context, kind schema.Capability, r io.Re
 	// Without a function, the response is the transcription
 	if fn == nil {
 		var response schema.Transcription
-		if err := c.DoWithContext(ctx, &audio{r, types.ContentTypeJSON}, &response, opts...); err != nil {
+		if err := c.DoWithContext(ctx, &audio{Reader: r, accept: types.ContentTypeJSON}, &response, opts...); err != nil {
 			return nil, err
 		}
 		return &response, nil
@@ -66,7 +71,7 @@ func (c *Client) transcribe(ctx context.Context, kind schema.Capability, r io.Re
 	// without them
 	var segments []*schema.Segment
 	var result *schema.Transcription
-	if err := c.stream(ctx, &audio{r, types.ContentTypeTextStream}, map[string]func(client.TextStreamEvent) error{
+	if err := c.stream(ctx, &audio{Reader: r, accept: types.ContentTypeTextStream}, map[string]func(client.TextStreamEvent) error{
 		schema.EventSegment: func(event client.TextStreamEvent) error {
 			segment, err := decode[schema.Segment](event)
 			if err != nil {
@@ -101,4 +106,14 @@ func (a *audio) Accept() string {
 
 func (a *audio) Type() string {
 	return types.ContentTypeBinary
+}
+
+// Close closes the reader, once, when it's an io.Closer
+func (a *audio) Close() (err error) {
+	a.close.Do(func() {
+		if closer, ok := a.Reader.(io.Closer); ok {
+			err = closer.Close()
+		}
+	})
+	return err
 }

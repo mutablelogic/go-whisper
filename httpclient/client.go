@@ -50,7 +50,8 @@ func New(url string, opts ...client.ClientOpt) (*Client, error) {
 
 // stream makes a request whose response is server-sent events, and calls
 // the function of each event's name with the event. An error event returns
-// its error response.
+// its error response. A function's error is kept, as go-client ends a
+// stream without an error when a callback's error is io.EOF.
 func (c *Client) stream(ctx context.Context, payload client.Payload, fns map[string]func(client.TextStreamEvent) error, opts ...client.RequestOpt) error {
 	var result error
 	callback := func(event client.TextStreamEvent) error {
@@ -65,7 +66,10 @@ func (c *Client) stream(ctx context.Context, payload client.Payload, fns map[str
 			return nil
 		}
 		if fn, ok := fns[event.Event]; ok {
-			return fn(event)
+			if err := fn(event); err != nil {
+				result = err
+				return err
+			}
 		}
 		return nil
 	}
