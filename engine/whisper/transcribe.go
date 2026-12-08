@@ -65,18 +65,14 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 	})
 
 	// Decode and segment the audio
-	seg, err := segmenter.NewReader(r, sys.SampleRate,
-		segmenter.WithSegments(m.opts.window),
-		segmenter.WithMode(segmenter.ModeSilence, m.opts.pause, m.opts.threshold),
-	)
+	seg, err := segmenter.NewReader(r, sys.SampleRate, m.opts.segmenterOpts()...)
 	if err != nil {
 		return httpresponse.ErrBadRequest.Withf("can't decode the audio: %v", err)
 	}
 	defer seg.Close()
 
 	// Join the pieces between pauses into windows, and run the model on each
-	// window. A gap of silence ends a window,
-	// and isn't transcribed.
+	// window. A gap of silence ends a window, and isn't transcribed.
 	var id int32
 	var window struct {
 		start   time.Duration

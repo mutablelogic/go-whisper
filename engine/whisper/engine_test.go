@@ -45,11 +45,13 @@ func Test_Engine_001(t *testing.T) {
 		whisper.WithSilence(0, -time.Second, 0),
 		whisper.WithSilence(0, 0, 1.5),
 		whisper.WithSilence(2*time.Second, 0, 0), // gap shorter than the pause
+		whisper.WithVAD(whisper.VADVeryAggressive + 1),
+		whisper.WithVAD(-1),
 	} {
 		_, err := whisper.New(t.TempDir(), opt)
 		assert.ErrorIs(err, httpresponse.ErrBadRequest)
 	}
-	_, err = whisper.New(t.TempDir(), whisper.WithWindow(10*time.Second), whisper.WithSilence(time.Second, 2*time.Second, 0.02))
+	_, err = whisper.New(t.TempDir(), whisper.WithWindow(10*time.Second), whisper.WithSilence(time.Second, 2*time.Second, 0.02), whisper.WithVAD(whisper.VADQuality))
 	assert.NoError(err)
 }
 

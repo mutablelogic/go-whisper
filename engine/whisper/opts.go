@@ -4,6 +4,7 @@ import (
 	"time"
 
 	// Packages
+	segmenter "github.com/mutablelogic/go-media/segmenter"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 )
 
@@ -13,12 +14,17 @@ import (
 // Opt is an option for the engine
 type Opt func(*opts) error
 
+// VAD is how aggressively voice activity detection decides audio isn't
+// speech
+type VAD int
+
 // opts are how audio is segmented before the model runs on it
 type opts struct {
 	window    time.Duration // The longest audio the model runs on at once
 	pause     time.Duration // The shortest pause audio is cut at
 	gap       time.Duration // The shortest silence which isn't transcribed
-	threshold float64       // RMS energy below which audio is silence
+	threshold float64       // RMS energy below which audio is silence, zero for the default
+	vad       VAD           // Voice activity detection, or VADNone
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -28,12 +34,23 @@ const (
 	// whisper.cpp runs on 30 seconds of audio at a time
 	DefaultWindow = 30 * time.Second
 
-	DefaultPause     = 500 * time.Millisecond
-	DefaultGap       = time.Second
+	DefaultPause = 500 * time.Millisecond
+	DefaultGap   = time.Second
+
+	// The default threshold without voice activity detection. With it,
+	// there's no threshold by default.
 	DefaultThreshold = 0.01
 
 	// The shortest pause the segmenter detects
 	minPause = 100 * time.Millisecond
+)
+
+const (
+	VADNone           VAD = iota // Silence is quiet audio
+	VADQuality                   // Least aggressive: the most audio is speech
+	VADLowBitrate                //
+	VADAggressive                //
+	VADVeryAggressive            // Most aggressive: the least audio is speech
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -41,10 +58,9 @@ const (
 
 func applyOpts(opt ...Opt) (*opts, error) {
 	o := &opts{
-		window:    DefaultWindow,
-		pause:     DefaultPause,
-		gap:       DefaultGap,
-		threshold: DefaultThreshold,
+		window: DefaultWindow,
+		pause:  DefaultPause,
+		gap:    DefaultGap,
 	}
 	for _, fn := range opt {
 		if err := fn(o); err != nil {
@@ -75,7 +91,8 @@ func WithWindow(d time.Duration) Opt {
 // WithSilence sets how silence is detected: audio is cut at pauses of at
 // least pause, silence of at least gap isn't transcribed, and audio is
 // silence where its RMS energy is below threshold (0.0-1.0). Zero for any
-// of them is its default.
+// of them is its default; for threshold that's DefaultThreshold, or none with
+// voice activity detection.
 func WithSilence(pause, gap time.Duration, threshold float64) Opt {
 	return func(o *opts) error {
 		if pause != 0 && pause < minPause {
@@ -97,5 +114,43 @@ func WithSilence(pause, gap time.Duration, threshold float64) Opt {
 			o.threshold = threshold
 		}
 		return nil
+	}
+}
+
+// WithVAD sets voice activity detection, so silence is audio without speech,
+// such as background noise, rather than quiet audio: pauses are found in
+// noisy audio, and a gap of noise isn't transcribed. A threshold set with
+// WithSilence still makes quiet audio silence. The default is VADNone.
+func WithVAD(v VAD) Opt {
+	return func(o *opts) error {
+		if v < VADNone || v > VADVeryAggressive {
+			return httpresponse.ErrBadRequest.Withf("invalid voice activity detection %d", v)
+		}
+		o.vad = v
+		return nil
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+// segmenterOpts returns the segmenter's options
+func (o *opts) segmenterOpts() []segmenter.Opt {
+	// The segmenter's default threshold is DefaultThreshold, or none with
+	// voice activity detection
+	mode := segmenter.ModeSilence
+	switch o.vad {
+	case VADQuality:
+		mode = segmenter.ModeVADQuality
+	case VADLowBitrate:
+		mode = segmenter.ModeVADLowBitrate
+	case VADAggressive:
+		mode = segmenter.ModeVADAggressive
+	case VADVeryAggressive:
+		mode = segmenter.ModeVADVeryAggressive
+	}
+	return []segmenter.Opt{
+		segmenter.WithSegments(o.window),
+		segmenter.WithMode(mode, o.pause, o.threshold),
 	}
 }

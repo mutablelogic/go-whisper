@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -173,8 +174,8 @@ func Test_Transcribe_007(t *testing.T) {
 }
 
 func Test_Transcribe_008(t *testing.T) {
-	// Options set the longest window, and the shortest silence which isn't
-	// transcribed
+	// Options set the longest window, the shortest silence which isn't
+	// transcribed, and voice activity detection
 	assert := assert.New(t)
 	for _, test := range []struct {
 		opt    []whisper.Opt
@@ -185,6 +186,9 @@ func Test_Transcribe_008(t *testing.T) {
 		{nil, []any{sampleEN, 3 * time.Second, sampleEN}, 2, 12 * time.Second},
 		{[]whisper.Opt{whisper.WithSilence(0, 5*time.Second, 0)}, []any{sampleEN, 3 * time.Second, sampleEN}, 1, 30 * time.Second},
 		{[]whisper.Opt{whisper.WithWindow(10 * time.Second)}, []any{sampleFR}, 10, 10 * time.Second},
+		// Hum is only silence with voice activity detection
+		{nil, []any{sampleEN, hum(3 * time.Second), sampleEN}, 1, 30 * time.Second},
+		{[]whisper.Opt{whisper.WithVAD(whisper.VADVeryAggressive)}, []any{sampleEN, hum(3 * time.Second), sampleEN}, 2, 12 * time.Second},
 	} {
 		model := load(t, modelTiny, test.opt...).(gowhisper.Transcriber)
 		var runs []time.Duration
@@ -231,8 +235,12 @@ func open(t *testing.T, path string) io.Reader {
 	return f
 }
 
+// hum is a part of audio which is mains hum, not speech
+type hum time.Duration
+
 // audioOf returns a WAV file of the parts in order: a file's samples for a
-// path, or silence for a duration. The files have the same format.
+// path, silence for a duration, or hum. The files have the same format,
+// and a file is first.
 func audioOf(t *testing.T, parts ...any) io.Reader {
 	t.Helper()
 	var out *audio.IntBuffer
@@ -243,6 +251,14 @@ func audioOf(t *testing.T, parts ...any) io.Reader {
 			silence = append(silence, part)
 			if out == nil {
 				continue
+			}
+		case hum:
+			rate := float64(out.Format.SampleRate)
+			for i := range int(time.Duration(part).Seconds() * rate) {
+				v := 1500*math.Sin(2*math.Pi*50*float64(i)/rate) + 600*math.Sin(2*math.Pi*100*float64(i)/rate)
+				for range out.Format.NumChannels {
+					out.Data = append(out.Data, int(v))
+				}
 			}
 		case string:
 			data, err := os.ReadFile(part)
