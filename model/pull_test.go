@@ -5,14 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	// Packages
@@ -20,6 +15,7 @@ import (
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	model "github.com/mutablelogic/go-whisper/model"
 	schema "github.com/mutablelogic/go-whisper/schema"
+	test "github.com/mutablelogic/go-whisper/test"
 	assert "github.com/stretchr/testify/assert"
 )
 
@@ -27,9 +23,9 @@ func Test_Pull_001(t *testing.T) {
 	// A model's files are pulled into owner/repo/id, with a manifest, and
 	// aren't pulled again
 	assert := assert.New(t)
-	hub := newHub(t)
-	hub.add("owner/repo/large.bin", strings.Repeat("x", 1000), true)
-	hub.add("owner/repo/voices/small.json", `{"a":1}`, false)
+	hub := test.NewHub(t)
+	hub.Add("owner/repo/large.bin", strings.Repeat("x", 1000), true)
+	hub.Add("owner/repo/voices/small.json", `{"a":1}`, false)
 	manager, dir := newManager(t, hub)
 
 	var progress [][2]uint64
@@ -69,18 +65,18 @@ func Test_Pull_001(t *testing.T) {
 	}
 
 	// Pulled again, it's there already
-	gets := hub.gets()
+	gets := hub.Gets()
 	again, err := manager.PullModel(context.Background(), m, nil)
 	if assert.NoError(err) {
 		assert.Equal(manifest.Files, again.Files)
-		assert.Equal(gets, hub.gets())
+		assert.Equal(gets, hub.Gets())
 	}
 }
 
 func Test_Pull_002(t *testing.T) {
 	// A model isn't pulled without files in its folder
 	assert := assert.New(t)
-	manager, _ := newManager(t, newHub(t))
+	manager, _ := newManager(t, test.NewHub(t))
 	for _, m := range []*schema.Model{
 		nil,
 		{Files: urls("hf://owner/repo/a.bin")},
@@ -105,10 +101,10 @@ func Test_Pull_003(t *testing.T) {
 	// A missing file, or one which isn't what the hub says, isn't pulled,
 	// and leaves no manifest or temporary files
 	assert := assert.New(t)
-	hub := newHub(t)
-	hub.add("owner/repo/good.bin", "good", true)
-	hub.add("owner/repo/bad.bin", "bad", true)
-	hub.corrupt("owner/repo/bad.bin")
+	hub := test.NewHub(t)
+	hub.Add("owner/repo/good.bin", "good", true)
+	hub.Add("owner/repo/bad.bin", "bad", true)
+	hub.Corrupt("owner/repo/bad.bin")
 	manager, dir := newManager(t, hub)
 	folder := filepath.Join(dir, "owner", "repo", "one")
 
@@ -125,9 +121,9 @@ func Test_Pull_004(t *testing.T) {
 	// A file pulled before an interrupted pull isn't pulled again, unless
 	// it isn't what the hub says
 	assert := assert.New(t)
-	hub := newHub(t)
-	hub.add("owner/repo/a.bin", "aaaa", true)
-	hub.add("owner/repo/b.bin", "bbbb", true)
+	hub := test.NewHub(t)
+	hub.Add("owner/repo/a.bin", "aaaa", true)
+	hub.Add("owner/repo/b.bin", "bbbb", true)
 	manager, dir := newManager(t, hub)
 	folder := filepath.Join(dir, "owner", "repo", "one")
 	assert.NoError(os.MkdirAll(folder, 0o755))
@@ -139,14 +135,14 @@ func Test_Pull_004(t *testing.T) {
 		assert.Equal(sum("aaaa"), manifest.Files[0].SHA256)
 		assert.Equal(sum("bbbb"), manifest.Files[1].SHA256)
 	}
-	assert.Equal(map[string]int{"owner/repo/b.bin": 1}, hub.gets())
+	assert.Equal(map[string]int{"owner/repo/b.bin": 1}, hub.Gets())
 }
 
 func Test_Pull_005(t *testing.T) {
 	// A cancelled pull returns the context's error
 	assert := assert.New(t)
-	hub := newHub(t)
-	hub.add("owner/repo/a.bin", "aaaa", true)
+	hub := test.NewHub(t)
+	hub.Add("owner/repo/a.bin", "aaaa", true)
 	manager, _ := newManager(t, hub)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -158,10 +154,10 @@ func Test_Pull_006(t *testing.T) {
 	// A pull which is interrupted keeps the partial file, and the next pull
 	// resumes it
 	assert := assert.New(t)
-	hub := newHub(t)
+	hub := test.NewHub(t)
 	content := strings.Repeat("0123456789", 100)
-	hub.add("owner/repo/a.bin", content, true)
-	hub.abort["owner/repo/a.bin"] = 300 // Before the hub serves anything
+	hub.Add("owner/repo/a.bin", content, true)
+	hub.Abort("owner/repo/a.bin", 300) // Before the hub serves anything
 	manager, dir := newManager(t, hub)
 	folder := filepath.Join(dir, "owner", "repo", "one")
 	m := &schema.Model{Id: "one", Files: urls("hf://owner/repo/a.bin")}
@@ -178,7 +174,7 @@ func Test_Pull_006(t *testing.T) {
 	})
 	if assert.NoError(err) {
 		assert.Equal(sum(content), manifest.Files[0].SHA256)
-		assert.Equal(1000, hub.bytes("owner/repo/a.bin"))
+		assert.Equal(1000, hub.Bytes("owner/repo/a.bin"))
 		assert.Equal([2]uint64{1000, 1000}, progress[len(progress)-1])
 	}
 	assert.Equal([]string{"a.bin", "manifest.json"}, files(t, folder))
@@ -189,9 +185,9 @@ func Test_Pull_007(t *testing.T) {
 	// pulled again when it's complete, and is removed when it isn't what
 	// the repository says
 	assert := assert.New(t)
-	hub := newHub(t)
+	hub := test.NewHub(t)
 	content := strings.Repeat("0123456789", 100)
-	hub.add("owner/repo/a.bin", content, true)
+	hub.Add("owner/repo/a.bin", content, true)
 	manager, dir := newManager(t, hub)
 	folder := filepath.Join(dir, "owner", "repo", "one")
 	part := filepath.Join(folder, ".a.bin.part")
@@ -205,15 +201,15 @@ func Test_Pull_007(t *testing.T) {
 	}
 
 	// The server sends the whole file
-	hub.ranges(false)
+	hub.Ranges(false)
 	assert.NoError(pull(content[:500]))
-	assert.Equal(1000, hub.bytes("owner/repo/a.bin"))
-	hub.ranges(true)
+	assert.Equal(1000, hub.Bytes("owner/repo/a.bin"))
+	hub.Ranges(true)
 
 	// The partial file is complete, or too long
-	gets := hub.gets()
+	gets := hub.Gets()
 	assert.NoError(pull(content))
-	assert.Equal(gets, hub.gets())
+	assert.Equal(gets, hub.Gets())
 	assert.NoError(pull(content + "more"))
 	assert.Equal([]string{"a.bin", "manifest.json"}, files(t, folder))
 
@@ -230,18 +226,16 @@ func Test_Pull_008(t *testing.T) {
 	_, err := model.New(t.TempDir(), model.WithClientOpts(client.OptEndpoint("not a url")))
 	assert.Error(err)
 
-	hub := newHub(t)
-	hub.add("owner/repo/a.bin", "aaaa", true)
-	manager, err := model.New(t.TempDir(), model.WithClientOpts(client.OptEndpoint(hub.url), client.OptReqToken(client.Token{Scheme: "Bearer", Value: "secret"})))
+	hub := test.NewHub(t)
+	hub.Add("owner/repo/a.bin", "aaaa", true)
+	manager, err := model.New(t.TempDir(), model.WithClientOpts(client.OptEndpoint(hub.URL()), client.OptReqToken(client.Token{Scheme: "Bearer", Value: "secret"})))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
 	_, err = manager.PullModel(context.Background(), &schema.Model{Id: "one", Files: urls("hf://owner/repo/a.bin")}, nil)
 	assert.NoError(err)
-	hub.mu.Lock()
-	defer hub.mu.Unlock()
-	if assert.NotEmpty(hub.auth) {
-		for _, auth := range hub.auth {
+	if auth := hub.Auth(); assert.NotEmpty(auth) {
+		for _, auth := range auth {
 			assert.Equal("Bearer secret", auth)
 		}
 	}
@@ -250,135 +244,11 @@ func Test_Pull_008(t *testing.T) {
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
-// hub is a fake Hugging Face, which redirects large files to a CDN with
-// their size and sha256, and serves small files with a git hash
-type hub struct {
-	mu        sync.Mutex
-	content   map[string]string
-	large     map[string]bool
-	corrupted map[string]bool
-	get       map[string]int
-	served    map[string]int // Bytes served
-	abort     map[string]int // Aborts the next download after this many bytes
-	auth      []string       // The Authorization header of each request
-	noRange   bool           // Ignores ranges
-	url       string
-}
-
-func newHub(t *testing.T) *hub {
-	h := &hub{content: map[string]string{}, large: map[string]bool{}, corrupted: map[string]bool{}, get: map[string]int{}, served: map[string]int{}, abort: map[string]int{}}
-	server := httptest.NewServer(h)
-	t.Cleanup(server.Close)
-	h.url = server.URL
-	return h
-}
-
-func (h *hub) add(path, content string, large bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.content[path], h.large[path] = content, large
-}
-
-// corrupt makes the hub say a file's sha256 is something else
-func (h *hub) corrupt(path string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.corrupted[path] = true
-}
-
-func (h *hub) gets() map[string]int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	result := make(map[string]int, len(h.get))
-	for k, v := range h.get {
-		result[k] = v
-	}
-	return result
-}
-
-func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.auth = append(h.auth, r.Header.Get("Authorization"))
-	if path, ok := strings.CutPrefix(r.URL.Path, "/cdn/"); ok {
-		h.serve(w, r, path)
-		return
-	}
-	owner, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	repo, file, _ := strings.Cut(rest, "/resolve/main/")
-	path := owner + "/" + repo + "/" + file
-	content, exists := h.content[path]
-	switch {
-	case !exists:
-		http.NotFound(w, r)
-	case h.large[path]:
-		sha := sum(content)
-		if h.corrupted[path] {
-			sha = sum("something else")
-		}
-		w.Header().Set("X-Linked-Size", strconv.Itoa(len(content)))
-		w.Header().Set("X-Linked-Etag", `"`+sha+`"`)
-		http.Redirect(w, r, "/cdn/"+path, http.StatusFound)
-	default:
-		w.Header().Set("X-Linked-Etag", `"0123456789012345678901234567890123456789"`)
-		h.serve(w, r, path)
-	}
-}
-
-func (h *hub) serve(w http.ResponseWriter, r *http.Request, path string) {
-	content := h.content[path]
-	if r.Method != http.MethodGet {
-		w.Header().Set("Content-Length", strconv.Itoa(len(content)))
-		return
-	}
-	h.get[path]++
-
-	// A range from an offset to the end
-	if from, ok := strings.CutPrefix(r.Header.Get("Range"), "bytes="); ok && !h.noRange {
-		offset, _ := strconv.Atoi(strings.TrimSuffix(from, "-"))
-		if offset >= len(content) {
-			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
-			return
-		}
-		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", offset, len(content)-1, len(content)))
-		w.Header().Set("Content-Length", strconv.Itoa(len(content)-offset))
-		w.WriteHeader(http.StatusPartialContent)
-		content = content[offset:]
-	} else {
-		w.Header().Set("Content-Length", strconv.Itoa(len(content)))
-	}
-
-	// The connection drops part of the way through
-	if n, exists := h.abort[path]; exists {
-		delete(h.abort, path)
-		w.Write([]byte(content[:n]))
-		h.served[path] += n
-		w.(http.Flusher).Flush()
-		panic(http.ErrAbortHandler)
-	}
-	w.Write([]byte(content))
-	h.served[path] += len(content)
-}
-
-// ranges sets whether the hub sends ranges
-func (h *hub) ranges(v bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.noRange = !v
-}
-
-// bytes returns how many bytes of a file were served
-func (h *hub) bytes(path string) int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.served[path]
-}
-
 // newManager returns a manager which pulls from the hub, and its directory
-func newManager(t *testing.T, h *hub) (*model.Manager, string) {
+func newManager(t *testing.T, h *test.Hub) (*model.Manager, string) {
 	t.Helper()
 	dir := t.TempDir()
-	manager, err := model.New(dir, model.WithClientOpts(client.OptEndpoint(h.url)))
+	manager, err := model.New(dir, model.WithClientOpts(client.OptEndpoint(h.URL())))
 	if err != nil {
 		t.Fatal(err)
 	}

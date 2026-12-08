@@ -9,6 +9,7 @@ import (
 	// Packages
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	schema "github.com/mutablelogic/go-whisper/schema"
+	test "github.com/mutablelogic/go-whisper/test"
 	assert "github.com/stretchr/testify/assert"
 )
 
@@ -16,9 +17,9 @@ func Test_Delete_001(t *testing.T) {
 	// A model's folder is deleted, and its repository's and owner's when
 	// they're empty
 	assert := assert.New(t)
-	hub := newHub(t)
-	hub.add("owner/repo/voices/a.bin", "aaaa", true)
-	hub.add("owner/other/b.bin", "bbbb", true)
+	hub := test.NewHub(t)
+	hub.Add("owner/repo/voices/a.bin", "aaaa", true)
+	hub.Add("owner/other/b.bin", "bbbb", true)
 	manager, dir := newManager(t, hub)
 	ctx := context.Background()
 
@@ -55,9 +56,9 @@ func Test_Delete_002(t *testing.T) {
 	// A model which is in two repositories isn't deleted, and a folder with
 	// other things in it is kept
 	assert := assert.New(t)
-	hub := newHub(t)
-	hub.add("owner/repo/a.bin", "aaaa", true)
-	hub.add("other/repo/b.bin", "bbbb", true)
+	hub := test.NewHub(t)
+	hub.Add("owner/repo/a.bin", "aaaa", true)
+	hub.Add("other/repo/b.bin", "bbbb", true)
 	manager, dir := newManager(t, hub)
 	ctx := context.Background()
 	for _, m := range []*schema.Model{

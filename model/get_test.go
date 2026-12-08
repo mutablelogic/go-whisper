@@ -9,6 +9,7 @@ import (
 	// Packages
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	schema "github.com/mutablelogic/go-whisper/schema"
+	test "github.com/mutablelogic/go-whisper/test"
 	assert "github.com/stretchr/testify/assert"
 )
 
@@ -16,9 +17,9 @@ func Test_Get_001(t *testing.T) {
 	// A pulled model is found by its id, in any repository, but not one
 	// whose pull didn't finish
 	assert := assert.New(t)
-	hub := newHub(t)
-	hub.add("owner/repo/a.bin", "aaaa", true)
-	hub.add("other/repo/b.bin", "bbbb", true)
+	hub := test.NewHub(t)
+	hub.Add("owner/repo/a.bin", "aaaa", true)
+	hub.Add("other/repo/b.bin", "bbbb", true)
 	manager, dir := newManager(t, hub)
 	ctx := context.Background()
 
@@ -55,8 +56,8 @@ func Test_Get_001(t *testing.T) {
 func Test_Get_002(t *testing.T) {
 	// A manifest which isn't of the model in its folder is an error
 	assert := assert.New(t)
-	hub := newHub(t)
-	hub.add("owner/repo/a.bin", "aaaa", true)
+	hub := test.NewHub(t)
+	hub.Add("owner/repo/a.bin", "aaaa", true)
 	manager, dir := newManager(t, hub)
 	_, err := manager.PullModel(context.Background(), &schema.Model{Id: "one", Files: urls("hf://owner/repo/a.bin")}, nil)
 	assert.NoError(err)

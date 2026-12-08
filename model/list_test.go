@@ -9,6 +9,7 @@ import (
 	// Packages
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	schema "github.com/mutablelogic/go-whisper/schema"
+	test "github.com/mutablelogic/go-whisper/test"
 	assert "github.com/stretchr/testify/assert"
 )
 
@@ -16,9 +17,9 @@ func Test_List_001(t *testing.T) {
 	// Pulled models are listed in the order of their folders, filtered by
 	// engine and paged, without those whose pull didn't finish
 	assert := assert.New(t)
-	hub := newHub(t)
-	hub.add("b/repo/x.bin", "x", true)
-	hub.add("a/repo/y.bin", "y", true)
+	hub := test.NewHub(t)
+	hub.Add("b/repo/x.bin", "x", true)
+	hub.Add("a/repo/y.bin", "y", true)
 	manager, dir := newManager(t, hub)
 	ctx := context.Background()
 

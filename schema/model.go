@@ -49,6 +49,22 @@ type ModelList struct {
 	Body  []*Model `json:"body,omitempty"`
 }
 
+// ModelWithStatus is a model, and whether it's loaded
+type ModelWithStatus struct {
+	Model
+	Loaded    bool      `json:"loaded"`
+	LoadedAt  time.Time `json:"loaded_at,omitzero"`
+	ExpiresAt time.Time `json:"expires_at,omitzero"` // When it's kept loaded until
+}
+
+// ModelWithStatusList is a page of models with their status, and how many
+// match
+type ModelWithStatusList struct {
+	ModelListRequest
+	Count uint64             `json:"count"`
+	Body  []*ModelWithStatus `json:"body,omitempty"`
+}
+
 // Capability is something a model can do
 type Capability string
 
@@ -66,6 +82,14 @@ const (
 
 func (m *Model) String() string {
 	return types.Stringify(*m)
+}
+
+func (m ModelWithStatus) String() string {
+	return types.Stringify(m)
+}
+
+func (l ModelWithStatusList) String() string {
+	return types.Stringify(l)
 }
 
 func (r ModelListRequest) String() string {

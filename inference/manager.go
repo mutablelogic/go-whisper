@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	// Packages
 	otel "github.com/mutablelogic/go-client/pkg/otel"
@@ -35,9 +36,11 @@ type Manager struct {
 
 // loaded is a model which is loaded, or loading until ready is closed
 type loaded struct {
-	ready    chan struct{}
-	instance gowhisper.Instance
-	err      error
+	ready     chan struct{}
+	instance  gowhisper.Instance
+	err       error
+	loadedAt  time.Time // Set before ready is closed
+	expiresAt time.Time // When it's kept loaded until, guarded by the manager's lock
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -129,33 +132,53 @@ func (m *Manager) Model(ctx context.Context, id string) (*schema.Model, gowhispe
 }
 
 // WithModel calls fn with the model, which is loaded when it isn't, once
-// however many tasks want it. Returns the error from loading it, or fn's.
+// however many tasks want it, from the cache when it's pulled. Returns the
+// error from loading it, or fn's.
 func (m *Manager) WithModel(ctx context.Context, id string, fn func(gowhisper.Instance) error) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	model, engine, err := m.Model(ctx, id)
+	l, err := m.instance(ctx, id)
 	if err != nil {
 		return err
 	}
-	key := engine.Name() + "/" + model.Id
+	return fn(l.instance)
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+// instance returns a model which is loaded, loading it when it isn't, from
+// the cache when it's pulled
+func (m *Manager) instance(ctx context.Context, id string) (*loaded, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	catalog, engine, err := m.Model(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	key := engine.Name() + "/" + catalog.Id
 
 	// Load it, unless it's loaded or loading
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		return httpresponse.ErrConflict.With("manager is closed")
+		return nil, httpresponse.ErrConflict.With("manager is closed")
 	}
 	l, ok := m.loaded[key]
 	if !ok {
 		l = &loaded{ready: make(chan struct{})}
 		m.loaded[key] = l
 		m.mu.Unlock()
-		l.instance, l.err = m.load(ctx, engine, model)
+		if model, err := m.merge(ctx, catalog); err != nil {
+			l.err = err
+		} else {
+			l.instance, l.err = m.load(ctx, engine, model)
+		}
 		if l.err != nil {
 			m.mu.Lock()
 			delete(m.loaded, key)
 			m.mu.Unlock()
+		} else {
+			l.loadedAt = time.Now()
 		}
 		close(l.ready)
 	} else {
@@ -166,16 +189,13 @@ func (m *Manager) WithModel(ctx context.Context, id string, fn func(gowhisper.In
 	select {
 	case <-l.ready:
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
 	if l.err != nil {
-		return l.err
+		return nil, l.err
 	}
-	return fn(l.instance)
+	return l, nil
 }
-
-///////////////////////////////////////////////////////////////////////////////
-// PRIVATE METHODS
 
 // load loads a model with its engine
 func (m *Manager) load(ctx context.Context, engine gowhisper.Engine, model *schema.Model) (_ gowhisper.Instance, err error) {
