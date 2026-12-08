@@ -1,9 +1,11 @@
 package httphandler
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -23,7 +25,7 @@ import (
 // socketEvents writes events to a WebSocket, as JSON text messages
 type socketEvents struct {
 	sync.Mutex
-	ws httpresponse.WebSocket
+	ws httpresponse.WebSocketConn
 }
 
 // socketEvent is an event, as a WebSocket's message
@@ -40,11 +42,15 @@ type statusError struct {
 }
 
 // socketAudio is the audio from a WebSocket's binary messages, which are
-// samples, after a WAV header which describes them. Reads are interrupted
-// when its read deadline is set, as the task is cancelled.
+// samples, after a WAV header which describes them. The messages are read
+// as they arrive, whether or not the audio is, so a client which goes away
+// is seen while its task is queued, into a buffer of at most liveBacklog
+// bytes.
 type socketAudio struct {
-	*io.PipeReader
-	w *io.PipeWriter
+	mu   sync.Mutex
+	cond *sync.Cond
+	buf  bytes.Buffer // Received, and not yet read
+	err  error        // Why the audio ended: io.EOF, after what's buffered, or else straight away
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -62,6 +68,17 @@ const (
 	liveGap    = "500ms"
 )
 
+var (
+	// liveBacklog is the most audio which waits to be transcribed, in
+	// bytes: a minute. More, as the task is queued, or slower than the
+	// audio, ends it.
+	liveBacklog = 60 * liveSampleRate * 2
+
+	// liveWriteTimeout is how long an event waits to be sent, before the
+	// connection is closed, as the client isn't reading them
+	liveWriteTimeout = 30 * time.Second
+)
+
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
@@ -73,9 +90,14 @@ const (
 // error's status.
 func liveHandler(manager *inference.Manager, kind schema.Capability) httpresponse.WebSocketHandlerFunc {
 	return func(r *http.Request, ws httpresponse.WebSocket) error {
-		ctx := ws.(httpresponse.WebSocketConn).Context()
-		audio := newSocketAudio(ctx, ws)
-		defer audio.Close()
+		conn := ws.(httpresponse.WebSocketConn)
+
+		// The audio's error, such as too much of it waiting, ends the task,
+		// even when it's queued
+		ctx, cancel := context.WithCancelCause(conn.Context())
+		defer cancel(nil)
+		audio := newSocketAudio()
+		go audio.receive(ctx, conn, cancel)
 
 		// Run the task until the audio ends
 		query := r.URL.Query()
@@ -85,9 +107,12 @@ func liveHandler(manager *inference.Manager, kind schema.Capability) httprespons
 		if !query.Has("gap") {
 			query.Set("gap", liveGap)
 		}
-		events := &socketEvents{ws: ws}
+		events := &socketEvents{ws: conn}
 		t := &transcription{manager: manager, kind: kind, events: events}
 		if err := t.run(ctx, query, audio); err != nil {
+			if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
+				err = cause
+			}
 			response := gowhisper.ErrResponse(err)
 			events.Write(schema.EventError, response)
 			return statusError{status: httpresponse.Err(response.Code), reason: response.Reason}
@@ -99,8 +124,9 @@ func liveHandler(manager *inference.Manager, kind schema.Capability) httprespons
 	}
 }
 
-// Write sends an event, with one data object. An error is ignored: the
-// connection closes, so the task does.
+// Write sends an event, with one data object, or closes the connection
+// when it can't be sent in time, as the client isn't reading. An error is
+// ignored: the connection closes, so the task does.
 func (e *socketEvents) Write(name string, data ...any) {
 	event := socketEvent{Event: name}
 	if len(data) > 0 {
@@ -112,53 +138,99 @@ func (e *socketEvents) Write(name string, data ...any) {
 	}
 	e.Lock()
 	defer e.Unlock()
+	timeout := time.AfterFunc(liveWriteTimeout, func() { _ = e.ws.Close() })
+	defer timeout.Stop()
 	_ = e.ws.Send(httpresponse.WebSocketMessage{Data: message})
 }
 
-// newSocketAudio returns the audio of a WebSocket's binary messages, which
-// are read until an empty one, or the context is done
-func newSocketAudio(ctx context.Context, ws httpresponse.WebSocket) *socketAudio {
-	r, w := io.Pipe()
-	audio := &socketAudio{PipeReader: r, w: w}
-	go audio.copy(ctx, ws)
-	return audio
+// newSocketAudio returns audio, which starts with a WAV header
+func newSocketAudio() *socketAudio {
+	a := new(socketAudio)
+	a.cond = sync.NewCond(&a.mu)
+	a.buf.Write(wavHeader(liveSampleRate))
+	return a
 }
 
-// copy writes the messages to the pipe, after a WAV header, until the
-// audio ends, or there's an error
-func (a *socketAudio) copy(ctx context.Context, ws httpresponse.WebSocket) {
-	if _, err := a.w.Write(wavHeader(liveSampleRate)); err != nil {
-		return
+// receive adds the messages to the audio, until an empty one ends it, or
+// there's an error, which also cancels the context
+func (a *socketAudio) receive(ctx context.Context, ws httpresponse.WebSocket, cancel context.CancelCauseFunc) {
+	fail := func(err error) {
+		a.end(err)
+		cancel(err)
 	}
 	for {
 		select {
 		case <-ctx.Done():
-			a.w.CloseWithError(ctx.Err())
+			a.end(context.Cause(ctx))
 			return
 		case message, ok := <-ws.Recv():
 			switch {
 			case !ok:
-				a.w.CloseWithError(httpresponse.ErrBadRequest.With("connection closed before the audio ended"))
+				fail(httpresponse.ErrBadRequest.With("connection closed before the audio ended"))
 				return
 			case !message.Binary:
-				a.w.CloseWithError(httpresponse.ErrBadRequest.With("audio must be binary messages"))
+				fail(httpresponse.ErrBadRequest.With("audio must be binary messages"))
 				return
 			case len(message.Data) == 0:
-				// The audio has ended
-				a.w.Close()
+				a.end(io.EOF)
 				return
 			}
-			if _, err := a.w.Write(message.Data); err != nil {
+			if err := a.add(message.Data); err != nil {
+				fail(err)
 				return
 			}
 		}
 	}
 }
 
-// SetReadDeadline interrupts a read, and closes the audio, as the task is
+// add appends samples to the audio, or returns an error when too many are
+// waiting to be read
+func (a *socketAudio) add(data []byte) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.err != nil {
+		return a.err
+	}
+	if a.buf.Len()+len(data) > liveBacklog {
+		return httpresponse.ErrServiceUnavailable.Withf("more than %v of audio is waiting to be transcribed", time.Duration(liveBacklog/2)*time.Second/liveSampleRate)
+	}
+	a.buf.Write(data)
+	a.cond.Broadcast()
+	return nil
+}
+
+// end ends the audio, with io.EOF after what's buffered, or else an error
+// straight away, unless it's ended
+func (a *socketAudio) end(err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.err == nil {
+		a.err = err
+		a.cond.Broadcast()
+	}
+}
+
+// Read reads the audio, waiting for it to arrive
+func (a *socketAudio) Read(p []byte) (int, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for a.buf.Len() == 0 && a.err == nil {
+		a.cond.Wait()
+	}
+	if a.err != nil && !errors.Is(a.err, io.EOF) {
+		return 0, a.err
+	}
+	if a.buf.Len() > 0 {
+		return a.buf.Read(p)
+	}
+	return 0, a.err
+}
+
+// SetReadDeadline interrupts a read, and ends the audio, as the task is
 // cancelled
 func (a *socketAudio) SetReadDeadline(time.Time) error {
-	return a.PipeReader.CloseWithError(os.ErrDeadlineExceeded)
+	a.end(os.ErrDeadlineExceeded)
+	return nil
 }
 
 // Error returns the reason

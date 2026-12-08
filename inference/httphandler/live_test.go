@@ -11,7 +11,9 @@ import (
 
 	// Packages
 	websocket "github.com/coder/websocket"
+	httphandler "github.com/mutablelogic/go-whisper/inference/httphandler"
 	schema "github.com/mutablelogic/go-whisper/schema"
+	task "github.com/mutablelogic/go-whisper/task"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
 )
@@ -91,7 +93,9 @@ func Test_Live_004(t *testing.T) {
 	require.NoError(t, conn.Write(ctx, websocket.MessageText, []byte("hello")))
 	events, code := readLive(t, conn)
 	assert.Equal(websocket.StatusCode(4000+http.StatusBadRequest), code)
-	assert.Equal([]string{schema.EventTask, schema.EventError}, liveNames(events))
+	if names := liveNames(events); assert.NotEmpty(names) {
+		assert.Equal(schema.EventError, names[len(names)-1])
+	}
 }
 
 func Test_Live_005(t *testing.T) {
@@ -204,4 +208,73 @@ func Test_Live_007(t *testing.T) {
 		}
 		assert.Equal(map[time.Duration]time.Duration{10 * time.Second: 500 * time.Millisecond, 20 * time.Second: 300 * time.Millisecond}, got)
 	}
+}
+
+func Test_Live_008(t *testing.T) {
+	// A client which goes away while its task is queued, behind another,
+	// is seen, so its task is cancelled
+	assert := assert.New(t)
+	server := newServer(t, task.WithConcurrency(1))
+
+	// The first session holds the only task, until its audio ends
+	first := dialLive(t, server.URL+"/api/transcribe?model=one")
+	sendAudio(t, first, "hello\n")
+	firstTask := readTask(t, first)
+
+	// The second is queued, and goes away after sending audio
+	second := dialLive(t, server.URL+"/api/transcribe?model=one")
+	sendAudio(t, second, "world\n")
+	secondTask := readTask(t, second)
+	require.NoError(t, second.CloseNow())
+	ctx, cancel := context.WithTimeout(context.Background(), liveTimeout)
+	defer cancel()
+	record, err := server.manager.Tasks().Wait(ctx, secondTask.Id)
+	if assert.NoError(err) {
+		assert.Equal(schema.StateCancelled, record.State)
+	}
+
+	// The first finishes
+	sendAudio(t, first, "")
+	_, code := readLive(t, first)
+	assert.Equal(websocket.StatusNormalClosure, code)
+	record, err = server.manager.Tasks().Wait(ctx, firstTask.Id)
+	if assert.NoError(err) {
+		assert.Equal(schema.StateDone, record.State)
+	}
+}
+
+func Test_Live_009(t *testing.T) {
+	// Too much audio waiting, as the task is queued, ends the session
+	assert := assert.New(t)
+	defer httphandler.SetLiveBacklog(100)()
+	server := newServer(t, task.WithConcurrency(1))
+	first := dialLive(t, server.URL+"/api/transcribe?model=one")
+	sendAudio(t, first, "hello\n")
+	readTask(t, first)
+
+	second := dialLive(t, server.URL+"/api/transcribe?model=one")
+	sendAudio(t, second, strings.Repeat("x", 101))
+	events, code := readLive(t, second)
+	assert.Equal(websocket.StatusCode(4000+http.StatusServiceUnavailable), code)
+	if names := liveNames(events); assert.NotEmpty(names) {
+		assert.Equal(schema.EventError, names[len(names)-1])
+		assert.Contains(string(events[len(events)-1].Data), "waiting to be transcribed")
+	}
+	sendAudio(t, first, "")
+	readLive(t, first)
+}
+
+// readTask reads the task's event
+func readTask(t *testing.T, conn *websocket.Conn) schema.Task {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), liveTimeout)
+	defer cancel()
+	_, data, err := conn.Read(ctx)
+	require.NoError(t, err)
+	var event liveEvent
+	require.NoError(t, json.Unmarshal(data, &event))
+	require.Equal(t, schema.EventTask, event.Event)
+	var task schema.Task
+	require.NoError(t, json.Unmarshal(event.Data, &task))
+	return task
 }
