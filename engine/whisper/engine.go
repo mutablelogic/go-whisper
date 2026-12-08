@@ -8,10 +8,13 @@ import (
 	"sync"
 
 	// Packages
+	otel "github.com/mutablelogic/go-client/pkg/otel"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
+	types "github.com/mutablelogic/go-server/pkg/types"
 	gowhisper "github.com/mutablelogic/go-whisper"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	sys "github.com/mutablelogic/go-whisper/sys/whisper"
+	attribute "go.opentelemetry.io/otel/attribute"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -76,7 +79,11 @@ func (*Engine) Name() string {
 // Load loads the model, whose path is its file in the engine's directory.
 // It returns ErrNotFound when the file isn't there, and ErrInternalError when
 // whisper.cpp can't load it.
-func (e *Engine) Load(ctx context.Context, model *schema.Model) (gowhisper.Instance, error) {
+func (e *Engine) Load(ctx context.Context, model *schema.Model) (_ gowhisper.Instance, err error) {
+	ctx, endSpan := otel.StartSpan(e.opts.tracer, ctx, "whisper.Load",
+		attribute.String("arg.model", types.Stringify(model)),
+	)
+	defer func() { endSpan(err) }()
 	if model == nil || !filepath.IsLocal(model.Path) {
 		return nil, httpresponse.ErrBadRequest.With("model has no path in the models directory")
 	}

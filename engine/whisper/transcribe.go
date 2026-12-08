@@ -8,11 +8,14 @@ import (
 	"time"
 
 	// Packages
+	otel "github.com/mutablelogic/go-client/pkg/otel"
 	segmenter "github.com/mutablelogic/go-media/segmenter"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
+	types "github.com/mutablelogic/go-server/pkg/types"
 	gowhisper "github.com/mutablelogic/go-whisper"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	sys "github.com/mutablelogic/go-whisper/sys/whisper"
+	attribute "go.opentelemetry.io/otel/attribute"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -26,13 +29,21 @@ var onRun func(params *sys.FullParams, samples []float32)
 
 // Transcribe reads audio from r, and calls fn with each segment of text in
 // the audio's language
-func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) error {
+func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) (err error) {
+	ctx, endSpan := otel.StartSpan(m.opts.tracer, ctx, "whisper.Transcribe",
+		attribute.String("arg.req", types.Stringify(req)),
+	)
+	defer func() { endSpan(err) }()
 	return m.transcribe(ctx, r, req.TranslateRequest, false, req.Diarize != nil && *req.Diarize, fn)
 }
 
 // Translate reads audio from r, and calls fn with each segment of English
 // text. The model must be multilingual.
-func (m *Model) Translate(ctx context.Context, r io.Reader, req schema.TranslateRequest, fn gowhisper.SegmentFn) error {
+func (m *Model) Translate(ctx context.Context, r io.Reader, req schema.TranslateRequest, fn gowhisper.SegmentFn) (err error) {
+	ctx, endSpan := otel.StartSpan(m.opts.tracer, ctx, "whisper.Translate",
+		attribute.String("arg.req", types.Stringify(req)),
+	)
+	defer func() { endSpan(err) }()
 	return m.transcribe(ctx, r, req, true, false, fn)
 }
 
@@ -78,10 +89,16 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 		start   time.Duration
 		samples []float32
 	}
-	run := func() error {
+	run := func() (err error) {
 		if len(window.samples) == 0 {
 			return nil
 		}
+		duration := time.Duration(len(window.samples)) * time.Second / sys.SampleRate
+		_, endSpan := otel.StartSpan(m.opts.tracer, ctx, "whisper.Window",
+			attribute.String("start", window.start.String()),
+			attribute.String("duration", duration.String()),
+		)
+		defer func() { endSpan(err) }()
 		defer func() { window.samples = window.samples[:0] }()
 		if onRun != nil {
 			onRun(&params, window.samples)

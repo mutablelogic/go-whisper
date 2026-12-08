@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	// Packages
+	otel "github.com/mutablelogic/go-client/pkg/otel"
 	schema "github.com/mutablelogic/go-whisper/schema"
 )
 
@@ -33,7 +34,9 @@ var catalog = sync.OnceValues(func() ([]schema.Model, error) {
 
 // Catalog returns the models which whisper.cpp runs, which can be
 // downloaded, with what each can do
-func (*Engine) Catalog(ctx context.Context) ([]schema.Model, error) {
+func (e *Engine) Catalog(ctx context.Context) (_ []schema.Model, err error) {
+	ctx, endSpan := otel.StartSpan(e.opts.tracer, ctx, "whisper.Catalog")
+	defer func() { endSpan(err) }()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

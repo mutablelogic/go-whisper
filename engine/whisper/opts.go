@@ -6,6 +6,7 @@ import (
 	// Packages
 	segmenter "github.com/mutablelogic/go-media/segmenter"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
+	trace "go.opentelemetry.io/otel/trace"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -25,6 +26,7 @@ type opts struct {
 	gap       time.Duration // The shortest silence which isn't transcribed
 	threshold float64       // RMS energy below which audio is silence, zero for the default
 	vad       VAD           // Voice activity detection, or VADNone
+	tracer    trace.Tracer  // Traces the engine's methods, when it isn't nil
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -113,6 +115,16 @@ func WithSilence(pause, gap time.Duration, threshold float64) Opt {
 		if threshold != 0 {
 			o.threshold = threshold
 		}
+		return nil
+	}
+}
+
+// WithTracer sets the tracer of the engine's and its models' methods, with a
+// span for each window of audio the model runs on. Without it, or when it's
+// nil, they aren't traced.
+func WithTracer(tracer trace.Tracer) Opt {
+	return func(o *opts) error {
+		o.tracer = tracer
 		return nil
 	}
 }
