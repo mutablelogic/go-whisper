@@ -72,17 +72,9 @@ func Test_Engine_003(t *testing.T) {
 	assert.Equal([]any{req, req.TranslateRequest}, engine.Requests())
 }
 
-func Test_TaskContext_001(t *testing.T) {
-	// A task context records progress and results, and a reader its closes
+func Test_Reader_001(t *testing.T) {
+	// A reader counts its closes
 	assert := assert.New(t)
-	ctx := test.NewTaskContext(context.Background())
-	ctx.Progress(1, 0)
-	ctx.Progress(2, 0)
-	ctx.Result("a")
-	ctx.Result("b")
-	assert.Equal([]uint64{1, 2}, ctx.Progresses())
-	assert.Equal([]string{"a", "b"}, test.Results[string](ctx))
-
 	r := test.NewReader(strings.NewReader(""))
 	assert.NoError(r.Close())
 	assert.Equal(1, r.Closed())

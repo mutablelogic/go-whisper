@@ -215,30 +215,31 @@ func Test_Transcribe_009(t *testing.T) {
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	manager, err := inference.New(inference.WithEngine(engine))
+	manager, err := inference.New(test.NewTaskManager(t), inference.WithEngine(engine))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
 	defer manager.Close()
 	req := schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: strings.TrimSuffix(modelTiny, ".bin")}}
-	task, err := manager.TranscribeTask(open(t, sampleEN), req, nil)
+	var segments []*schema.Segment
+	record, err := manager.Transcribe(context.Background(), open(t, sampleEN), req, func(s *schema.Segment) error {
+		segments = append(segments, s)
+		return nil
+	})
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	ctx := test.NewTaskContext(context.Background())
-	assert.NoError(task.Run(ctx))
-	results, progress := test.Results[schema.Transcription](ctx), ctx.Progresses()
-	if assert.NotEmpty(results) && assert.NotEmpty(progress) {
-		result := results[len(results)-1]
-		assert.Equal(string(schema.CapabilityTranscribe), result.Task)
-		assert.Contains(words(result.Segments), jfk)
-		assert.Greater(time.Duration(result.Duration), 10*time.Second)
-		assert.Equal(uint64(time.Duration(result.Duration).Milliseconds()), progress[len(progress)-1])
+	record, err = manager.Tasks().Wait(context.Background(), record.Id)
+	if assert.NoError(err) && assert.NotEmpty(segments) {
+		end := segments[len(segments)-1].End
+		assert.Equal(schema.StateDone, record.State)
+		assert.Contains(words(segments), jfk)
+		assert.Greater(time.Duration(end), 10*time.Second)
+		assert.Equal(&schema.Progress{Current: uint64(time.Duration(end).Milliseconds())}, record.Progress)
 	}
-	assert.NoError(task.Delete())
 
 	// An English model doesn't translate
-	_, err = manager.TranslateTask(open(t, sampleEN), schema.TranslateRequest{Model: req.Model}, nil)
+	_, err = manager.Translate(context.Background(), open(t, sampleEN), schema.TranslateRequest{Model: req.Model}, nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 }
 

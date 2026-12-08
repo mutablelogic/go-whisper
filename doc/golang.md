@@ -4,14 +4,15 @@ This is a quick guide to using go-whisper progamatically, assuiming you have bui
 and they can be linked from your Go project (run `make libs` in the repository)
 
 * An **engine** contains a list of models and allows you to use them;
-* An **inference manager** can include one more more engines with the `WithEngine` option;
-* You can create a **task** from the manager;
-* You then run the task to perform inference: presently, translation or transcription are supported.
+* A **task manager** runs tasks, and keeps their records in a store, such as a directory of JSON files;
+* An **inference manager** can include one more more engines with the `WithEngine` option, and runs its tasks with the task manager;
+* You ask the inference manager to transcribe or translate: it starts a **task** and returns it.
 
 Some details, like how models are loaded, cached and unloaded are handled by the manager and engines.
 
 * `engine/whisper` runs whisper.cpp's models, from the files in a directory. It uses cgo: see the [Build Guide](build.md).
-* `inference` makes transcribe and translate tasks. Each task reads audio from an `io.Reader`, in any format FFmpeg decodes.
+* `task` runs tasks, and `task/store/file` keeps their records.
+* `inference` runs transcribe and translate tasks. Each task reads audio from an `io.Reader`, in any format FFmpeg decodes.
 * `schema` has the requests, segments and results.
 
 ## Example
@@ -32,17 +33,9 @@ import (
  whisper "github.com/mutablelogic/go-whisper/engine/whisper"
  inference "github.com/mutablelogic/go-whisper/inference"
  schema "github.com/mutablelogic/go-whisper/schema"
+ task "github.com/mutablelogic/go-whisper/task"
+ file "github.com/mutablelogic/go-whisper/task/store/file"
 )
-
-// taskContext is the context a task runs with, which receives its progress
-// and results
-type taskContext struct {
- context.Context
- result any
-}
-
-func (*taskContext) Progress(current, total uint64) {}
-func (c *taskContext) Result(v any)                 { c.result = v }
 
 func main() {
  // An engine which runs whisper.cpp's models, from the files in a directory
@@ -51,8 +44,19 @@ func main() {
   log.Fatal(err)
  }
 
- // A manager of the engine, which loads models as tasks need them
- manager, err := inference.New(inference.WithEngine(engine))
+ // A task manager, which keeps task records in a directory
+ store, err := file.New("build/tasks")
+ if err != nil {
+  log.Fatal(err)
+ }
+ tasks, err := task.New(store)
+ if err != nil {
+  log.Fatal(err)
+ }
+ defer tasks.Close()
+
+ // An inference manager, which runs tasks on engines
+ manager, err := inference.New(tasks, inference.WithEngine(engine))
  if err != nil {
   log.Fatal(err)
  }
@@ -63,39 +67,40 @@ func main() {
  if err != nil {
   log.Fatal(err)
  }
+ defer r.Close()
  req := schema.TranscribeRequest{}
  req.Model = "ggml-tiny.en"
- task, err := manager.TranscribeTask(r, req, func(s *schema.Segment) error {
+ task, err := manager.Transcribe(context.Background(), r, req, func(s *schema.Segment) error {
   fmt.Println(time.Duration(s.Start), time.Duration(s.End), s.Text)
   return nil
  })
  if err != nil {
   log.Fatal(err)
  }
- defer task.Delete() // Closes the file
 
- // Run it, and print the transcription
- ctx := &taskContext{Context: context.Background()}
- if err := task.Run(ctx); err != nil {
+ // Wait for it to finish, before the reader is closed
+ task, err = tasks.Wait(context.Background(), task.Id)
+ if err != nil {
   log.Fatal(err)
  }
- fmt.Println(ctx.result.(schema.Transcription).Text)
+ fmt.Println(task.State, task.Error)
 }
 ```
 
-It prints each segment as it's transcribed, then the text:
+It prints each segment as it's transcribed, then the task's state:
 
 ```text
 0s 8s  And so my fellow Americans ask not what your country can do for you
 8s 11s  ask what you can do for your country.
-And so my fellow Americans ask not what your country can do for you ask what you can do for your country.
+done
 ```
 
 ## Notes
 
 * **Models:** a request names its model by id. The manager runs it with the first engine whose catalog has it, loads it once for all its tasks, and unloads it on `Close`.
-* **Translating:** `manager.TranslateTask` translates into English, with a multilingual model such as `ggml-tiny`. `.en` models don't translate.
+* **Translating:** `manager.Translate` translates into English, with a multilingual model such as `ggml-tiny`. `.en` models don't translate.
 * **Diarizing:** set `req.Diarize` with a model which diarizes, such as `ggml-small.en-tdrz`. Segments then mark speaker turns.
 * **Segmenting:** the engine cuts audio at pauses into windows of up to 30 seconds, and skips silence. `whisper.WithWindow`, `whisper.WithSilence` and `whisper.WithVAD` change how.
-* **Tasks:** a task runs with a `TaskContext`, which receives its progress (the end of the last segment, in milliseconds) and results (the `schema.Transcription` so far). Cancel its context to stop it. `Delete` closes the reader.
+* **Tasks:** a task starts as soon as it's added. It has its request, state, progress (the end of the last segment, in milliseconds) and any error, but not its output: segments go to the function you pass. `tasks.Get`, `List`, `Wait`, `Cancel` and `Delete` use its id. The task reads the reader, but doesn't close it, so keep it open until the task finishes.
+* **Restarts:** tasks queued or running when the task manager stopped are marked as failed, "interrupted", when it starts again.
 * **Tracing:** `whisper.WithTracer` and `inference.WithTracer` add OpenTelemetry spans.
