@@ -62,7 +62,7 @@ const (
 )
 
 var (
-	// Callbacks by context. The context pointer is the callbacks' user data,
+	// Callbacks by context or state. Its pointer is the callbacks' user data,
 	// so C never holds a Go pointer
 	cbMu       sync.RWMutex
 	progressCb = map[unsafe.Pointer]ProgressCallback{}
@@ -307,37 +307,55 @@ func (c *FullParams) Temperature() float32 {
 	return float32(c.temperature)
 }
 
+// SetPrompt sets the initial prompt, or removes it when v is empty
 func (c *FullParams) SetPrompt(v string) {
 	// Free old prompt if it exists
 	if c.initial_prompt != nil {
 		C.free(unsafe.Pointer(c.initial_prompt))
+		c.initial_prompt = nil
 	}
 	// Allocate new prompt
-	c.initial_prompt = C.CString(v)
+	if v != "" {
+		c.initial_prompt = C.CString(v)
+	}
+}
+
+// Prompt returns the initial prompt, or an empty string
+func (c *FullParams) Prompt() string {
+	if c.initial_prompt == nil {
+		return ""
+	}
+	return C.GoString(c.initial_prompt)
 }
 
 func (c *FullParams) SetProgressCallback(ctx *Context, cb ProgressCallback) {
-	c.progress_callback_user_data = setCallback(progressCb, ctx, cb)
+	c.progress_callback_user_data = setCallback(progressCb, unsafe.Pointer(ctx), cb)
 }
 
 func (c *FullParams) SetSegmentCallback(ctx *Context, cb SegmentCallback) {
-	c.new_segment_callback_user_data = setCallback(segmentCb, ctx, cb)
+	c.new_segment_callback_user_data = setCallback(segmentCb, unsafe.Pointer(ctx), cb)
 }
 
 func (c *FullParams) SetAbortCallback(ctx *Context, cb AbortCallback) {
-	c.abort_callback_user_data = setCallback(abortCb, ctx, cb)
+	c.abort_callback_user_data = setCallback(abortCb, unsafe.Pointer(ctx), cb)
+}
+
+// SetStateAbortCallback sets the abort callback for a run with a state, so
+// runs on the same context each have their own. It is removed when the state
+// is freed.
+func (c *FullParams) SetStateAbortCallback(state *State, cb AbortCallback) {
+	c.abort_callback_user_data = setCallback(abortCb, unsafe.Pointer(state), cb)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
-// setCallback sets or removes (cb is nil) the callback for ctx, and returns
-// the user data for it: the context, or nil
-func setCallback[T ProgressCallback | SegmentCallback | AbortCallback](callbacks map[unsafe.Pointer]T, ctx *Context, cb T) unsafe.Pointer {
-	key := unsafe.Pointer(ctx)
+// setCallback sets or removes (cb is nil) the callback for a context or state,
+// and returns the user data for it: the key, or nil
+func setCallback[T ProgressCallback | SegmentCallback | AbortCallback](callbacks map[unsafe.Pointer]T, key unsafe.Pointer, cb T) unsafe.Pointer {
 	cbMu.Lock()
 	defer cbMu.Unlock()
-	if cb == nil || ctx == nil {
+	if cb == nil || key == nil {
 		delete(callbacks, key)
 		return nil
 	}
@@ -351,9 +369,8 @@ func getCallback[T ProgressCallback | SegmentCallback | AbortCallback](callbacks
 	return callbacks[user_data]
 }
 
-// removeCallbacks removes the callbacks for a context, when it is freed
-func removeCallbacks(ctx *Context) {
-	key := unsafe.Pointer(ctx)
+// removeCallbacksFor removes the callbacks for a context or state, when it is freed
+func removeCallbacksFor(key unsafe.Pointer) {
 	cbMu.Lock()
 	defer cbMu.Unlock()
 	delete(progressCb, key)

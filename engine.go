@@ -1,0 +1,57 @@
+// Package whisper has the interfaces of go-whisper's engines and tasks.
+package whisper
+
+import (
+	"context"
+	"io"
+
+	// Packages
+	schema "github.com/mutablelogic/go-whisper/schema"
+)
+
+///////////////////////////////////////////////////////////////////////////////
+// TYPES
+
+// Engine provides models which can used for running tasks
+type Engine interface {
+	// Name returns the engine's name
+	Name() string
+
+	// Catalog returns the models which the engine can run, and what each
+	// can do. A local engine's have the URL each is downloaded from.
+	Catalog(ctx context.Context) ([]schema.Model, error)
+
+	// Load a model into memory. It returns an
+	// error when the engine can't run the model.
+	Load(ctx context.Context, model *schema.Model) (Instance, error)
+}
+
+// Instance is a loaded model. Close may unload it from memory, when
+// it's no longer being used.
+type Instance interface {
+	io.Closer
+}
+
+// Transcriber is an instance which turns speech into text
+type Transcriber interface {
+	Instance
+
+	// Transcribe reads audio from r, in any format FFmpeg can decode, and
+	// calls fn with each segment of text, timed from the start of the audio.
+	// An error from fn stops the transcription and returns that error.
+	Transcribe(ctx context.Context, r io.Reader, req schema.TranscribeRequest, fn SegmentFn) error
+}
+
+// Translator is an instance which turns speech into English text
+type Translator interface {
+	Instance
+
+	// Translate reads audio from r, in any format FFmpeg can decode, and
+	// calls fn with each segment of English text, timed from the start of
+	// the audio. An error from fn stops the translation and returns that
+	// error.
+	Translate(ctx context.Context, r io.Reader, req schema.TranslateRequest, fn SegmentFn) error
+}
+
+// SegmentFn is called with each segment
+type SegmentFn func(*schema.Segment) error

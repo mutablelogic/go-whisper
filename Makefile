@@ -86,7 +86,7 @@ libffmpeg: submodule
 # Test the packages
 test: go-dep $(LIBS_DEP)
 	@echo "Running tests"
-	@${GO} test ${TEST_FLAGS} ./cmd/... ./pkg/... ./sys/...
+	@${GO} test ${TEST_FLAGS} . ./cmd/... ./engine/... ./inference/... ./pkg/... ./schema/... ./sys/... ./test/...
 
 #####################################################################
 # DOCKER
