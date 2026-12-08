@@ -109,4 +109,5 @@ done
 * **Segmenting:** the engine cuts audio at pauses into windows of up to 5 minutes, and skips silence. `whisper.WithWindow`, `whisper.WithSilence` and `whisper.WithVAD` change how.
 * **Tasks:** a task starts as soon as it's added. It has its request, state, progress (the end of the last segment, in milliseconds) and any error, but not its output: segments go to the function you pass. `tasks.Get`, `List`, `Wait`, `Cancel` and `Delete` use its id. The task reads the reader, but doesn't close it, so keep it open until the task finishes.
 * **Restarts:** tasks queued or running when the task manager stopped are marked as failed, "interrupted", when it starts again.
+* **Retention:** with `task.WithRetention(d)`, `tasks.Run` deletes the records of tasks which finished (done, failed or cancelled) more than `d` ago. Without it they're kept.
 * **Tracing:** `whisper.WithTracer` and `inference.WithTracer` add OpenTelemetry spans.

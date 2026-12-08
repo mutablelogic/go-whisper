@@ -64,6 +64,7 @@ Docker images [are available](https://github.com/orgs/mutablelogic/packages?repo
 | `--[no-]whisper` | Load whisper.cpp's models | on |
 | `--whisper-vad` | Voice activity detection, which decides audio isn't speech: `none`, `quality`, `low-bitrate`, `aggressive` or `very-aggressive` | `none` |
 | `--whisper-window` | The longest audio whisper.cpp runs on at once, cut at a pause, 1s to 30m | `5m` |
+| `--task-retention` | How long a finished task's record is kept, or `0` to keep them | `24h` |
 | `--debug` | Debug logging | |
 
 Use `gowhisper run --help` for the rest.

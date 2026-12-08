@@ -28,14 +28,45 @@ import (
 )
 
 func Test_Flags_001(t *testing.T) {
-	// There are no flags yet
+	// Finished tasks are kept for a day, unless it's set
 	var cli struct {
 		Task cmd.Flags `embed:""`
 	}
 	parser, err := kong.New(&cli)
 	require.NoError(t, err)
 	_, err = parser.Parse(nil)
-	assert.NoError(t, err)
+	if assert.NoError(t, err) {
+		assert.Equal(t, cmd.Flags{Retention: 24 * time.Hour}, cli.Task)
+	}
+	_, err = parser.Parse([]string{"--task-retention", "0"})
+	if assert.NoError(t, err) {
+		assert.Equal(t, cmd.Flags{}, cli.Task)
+	}
+}
+
+func Test_WithTaskManager_006(t *testing.T) {
+	// A finished task's record is deleted after the retention, and a
+	// negative retention is invalid
+	assert := assert.New(t)
+	var runner servercmd.RunServer
+	flags := cmd.Flags{Retention: -time.Second}
+	assert.ErrorIs(flags.WithTaskManager(inDir(context.Background(), t.TempDir()), &runner, func(server.Cmd, *task.Manager) error {
+		return nil
+	}), httpresponse.ErrBadRequest)
+
+	data := t.TempDir()
+	flags = cmd.Flags{Retention: time.Millisecond}
+	assert.NoError(flags.WithTaskManager(inDir(context.Background(), data), &runner, func(ctx server.Cmd, m *task.Manager) error {
+		record, err := m.Add(ctx.Context(), test.NewTask("transcribe", nil, func(gowhisper.TaskContext) error { return nil }))
+		if assert.NoError(err) {
+			assert.Eventually(func() bool {
+				_, err := m.Get(ctx.Context(), record.Id)
+				return errors.Is(err, httpresponse.ErrNotFound)
+			}, 5*time.Second, time.Millisecond)
+			assert.NoFileExists(filepath.Join(data, "tasks", record.Id.String()+".json"))
+		}
+		return nil
+	}))
 }
 
 func Test_WithTaskManager_001(t *testing.T) {

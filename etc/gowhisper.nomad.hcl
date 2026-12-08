@@ -15,6 +15,7 @@
 #   docker_user        - string: Docker registry username (optional)
 #   docker_token       - string: Docker registry access token (optional)
 #   whisper            - object: Whisper configuration (vad, window)
+#   task_retention     - string: How long a finished task's record is kept, or 0 to keep them (default "24h")
 #   otel_endpoint      - string: OTEL exporter endpoint (optional)
 #   debug              - bool: Enable debug output (default false)
 
@@ -122,6 +123,12 @@ variable "whisper" {
   }
 }
 
+variable "task_retention" {
+  description = "How long a finished task's record is kept, or 0 to keep them"
+  type        = string
+  default     = "24h"
+}
+
 ##########################################################################
 # LOCALS
 
@@ -208,6 +215,7 @@ job "gowhisper" {
           ["run"],
           var.debug ? ["--debug"] : [],
           ["--whisper-vad", var.whisper.vad, "--whisper-window", var.whisper.window],
+          ["--task-retention", var.task_retention],
         )
       }
     }

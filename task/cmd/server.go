@@ -7,6 +7,7 @@ package cmd
 import (
 	"context"
 	"path/filepath"
+	"time"
 
 	// Packages
 	server "github.com/mutablelogic/go-server"
@@ -19,8 +20,10 @@ import (
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// Flags are how tasks are run, which have none yet
-type Flags struct{}
+// Flags are how tasks are run
+type Flags struct {
+	Retention time.Duration `name:"task-retention" default:"24h" help:"How long a finished task's record is kept, or 0 to keep them all"`
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // GLOBALS
@@ -33,7 +36,8 @@ const tasksDir = "tasks"
 // PUBLIC METHODS
 
 // WithTaskManager creates the task manager, whose tasks' records are in the
-// command's data folder, with the command's tracer, and calls the function
+// command's data folder, with the command's tracer and the flags' retention,
+// and calls the function
 // with the manager, and the command, whose context is cancelled when the
 // manager stops running with an error. Tasks which were queued or running
 // when the server last stopped are set to an error. The manager runs until
@@ -50,7 +54,7 @@ func (flags *Flags) WithTaskManager(ctx server.Cmd, runner *cmd.RunServer, fn fu
 	if err != nil {
 		return err
 	}
-	manager, err := task.New(store, task.WithTracer(ctx.Tracer()))
+	manager, err := task.New(store, task.WithTracer(ctx.Tracer()), task.WithRetention(flags.Retention))
 	if err != nil {
 		return err
 	}
