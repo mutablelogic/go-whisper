@@ -1,7 +1,10 @@
 package task
 
 import (
+	"time"
+
 	// Packages
+	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	trace "go.opentelemetry.io/otel/trace"
 )
 
@@ -12,7 +15,8 @@ import (
 type Opt func(*opts) error
 
 type opts struct {
-	tracer trace.Tracer
+	tracer    trace.Tracer
+	retention time.Duration
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -36,6 +40,19 @@ func applyOpts(opt ...Opt) (*opts, error) {
 func WithTracer(tracer trace.Tracer) Opt {
 	return func(o *opts) error {
 		o.tracer = tracer
+		return nil
+	}
+}
+
+// WithRetention sets how long the records of finished tasks (done, failed
+// or cancelled) are kept, from when they finished. Run deletes them after
+// that. Without it, or when it's zero, they're kept.
+func WithRetention(d time.Duration) Opt {
+	return func(o *opts) error {
+		if d < 0 {
+			return httpresponse.ErrBadRequest.Withf("retention must not be negative, got %v", d)
+		}
+		o.retention = d
 		return nil
 	}
 }

@@ -45,6 +45,7 @@ type server struct {
 	router  *httprouter.Router
 	engine  *test.Engine
 	manager *inference.Manager
+	stop    context.CancelFunc // Stops the handlers, as the server stops
 }
 
 // event is a server-sent event
@@ -70,8 +71,10 @@ func newServer(t *testing.T) *server {
 
 	router, err := httprouter.NewRouter(context.Background(), http.NewServeMux(), "/api", "*", "go-whisper", "test")
 	require.NoError(t, err)
-	require.NoError(t, httphandler.RegisterHandlers(manager, router))
-	s := &server{Server: httptest.NewServer(router), router: router, engine: engine, manager: manager}
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	require.NoError(t, httphandler.RegisterHandlers(ctx, manager, router))
+	s := &server{Server: httptest.NewServer(router), router: router, engine: engine, manager: manager, stop: stop}
 	t.Cleanup(s.Close)
 	return s
 }

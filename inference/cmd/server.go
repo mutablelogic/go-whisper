@@ -1,0 +1,146 @@
+//go:build !client
+
+// Package cmd has the inference manager's flags, which create its engines,
+// the manager over a model cache, and its HTTP API, for a server
+package cmd
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"time"
+
+	// Packages
+	server "github.com/mutablelogic/go-server"
+	cmd "github.com/mutablelogic/go-server/pkg/cmd"
+	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
+	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
+	gowhisper "github.com/mutablelogic/go-whisper"
+	whisper "github.com/mutablelogic/go-whisper/engine/whisper"
+	inference "github.com/mutablelogic/go-whisper/inference"
+	httphandler "github.com/mutablelogic/go-whisper/inference/httphandler"
+	task "github.com/mutablelogic/go-whisper/task"
+	errgroup "golang.org/x/sync/errgroup"
+)
+
+///////////////////////////////////////////////////////////////////////////////
+// TYPES
+
+// Flags are which engines load models, and how they do it
+type Flags struct {
+	Whisper       bool          `name:"whisper" default:"true" negatable:"" help:"Load whisper.cpp's speech to text models"`
+	WhisperVAD    string        `name:"whisper-vad" enum:"none, quality, low-bitrate, aggressive, very-aggressive" default:"none" help:"How readily voice activity detection decides audio isn't speech: ${enum}"`
+	WhisperWindow time.Duration `name:"whisper-window" default:"5m" help:"The longest audio whisper.cpp runs on at once, cut at a pause, between 1s and 30m"`
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// GLOBALS
+
+// modelsDir is the folder in the command's data folder which the models are
+// pulled into
+const modelsDir = "models"
+
+// vads are the voice activity detection flag's values
+var vads = map[string]whisper.VAD{
+	"none":            whisper.VADNone,
+	"quality":         whisper.VADQuality,
+	"low-bitrate":     whisper.VADLowBitrate,
+	"aggressive":      whisper.VADAggressive,
+	"very-aggressive": whisper.VADVeryAggressive,
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PUBLIC METHODS
+
+// WithInferenceManager creates the engines which are on, and the inference
+// manager, whose model cache is in the command's data folder, with the
+// command's tracer, and its client options for pulling models, such as
+// logging them when it's debugging, and whose tasks the task manager runs.
+// It registers the manager's HTTP API with the server, when it isn't nil,
+// and calls the function with the manager, and the command, whose context
+// is cancelled when the manager stops running with an error. The manager
+// runs, unloading models whose keep-alive passes, until the function
+// returns, and is then closed, which unloads its models.
+func (flags *Flags) WithInferenceManager(ctx server.Cmd, runner *cmd.RunServer, tasks *task.Manager, fn func(server.Cmd, *inference.Manager) error) (result error) {
+	// The model cache's folder, which the engines load models from
+	data, err := ctx.DataDir()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(data, modelsDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+
+	// The engines, and the manager
+	engines, err := flags.engines(ctx, dir)
+	if err != nil {
+		return err
+	}
+	_, clientOpts, err := ctx.ClientEndpoint()
+	if err != nil {
+		return err
+	}
+	opts := []inference.Opt{inference.WithTracer(ctx.Tracer()), inference.WithClientOpts(clientOpts...)}
+	for _, engine := range engines {
+		opts = append(opts, inference.WithEngine(engine))
+	}
+	manager, err := inference.New(dir, tasks, opts...)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		result = errors.Join(result, manager.Close())
+	}()
+
+	// The manager's HTTP API
+	if runner != nil {
+		runner.Register(func(router *httprouter.Router) error {
+			ctx.Logger().DebugContext(ctx.Context(), "registering inference handlers")
+			return httphandler.RegisterHandlers(ctx.Context(), manager, router)
+		})
+	}
+
+	// Run the manager, and the function, until the function returns, or the
+	// manager stops with an error, which cancels the function's context
+	group, errctx := errgroup.WithContext(ctx.Context())
+	runCtx, cancel := context.WithCancel(errctx)
+	group.Go(func() error {
+		return manager.Run(runCtx, ctx.Logger())
+	})
+	group.Go(func() error {
+		defer cancel()
+		return fn(ctx.WithContext(errctx), manager)
+	})
+	return group.Wait()
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+// engines returns the engines which are on, which load models from the
+// folder. Returns an error when none is.
+func (flags *Flags) engines(ctx server.Cmd, dir string) ([]gowhisper.Engine, error) {
+	var result []gowhisper.Engine
+	if flags.Whisper {
+		vad, ok := vads[flags.WhisperVAD]
+		if !ok {
+			return nil, httpresponse.ErrBadRequest.Withf("invalid voice activity detection %q", flags.WhisperVAD)
+		}
+		engine, err := whisper.New(dir,
+			whisper.WithTracer(ctx.Tracer()),
+			whisper.WithVAD(vad),
+			whisper.WithWindow(flags.WhisperWindow),
+		)
+		if err != nil {
+			return nil, err
+		}
+		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", engine.Name(), "vad", flags.WhisperVAD, "window", flags.WhisperWindow.String())
+		result = append(result, engine)
+	}
+	if len(result) == 0 {
+		return nil, httpresponse.ErrBadRequest.With("no engines are on")
+	}
+	return result, nil
+}

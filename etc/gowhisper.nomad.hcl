@@ -7,17 +7,15 @@
 #   port               - number: External port (default 8081)
 #   memory             - number: Memory allocation in MB (default 4096)
 #   devices            - list(string): Devices to expose (optional)
-#   data               - string: Host path for media storage (optional)
+#   data               - string: Host path for models and tasks (optional)
 #   service_name       - string: Service name for Nomad and OTEL (default "gowhisper")
 #   service_dns        - list(string): DNS servers (optional)
 #   docker_image       - string: Docker image (default "ghcr.io/mutablelogic/go-whisper")
 #   docker_runtime     - string: Docker runtime (optional)
 #   docker_user        - string: Docker registry username (optional)
 #   docker_token       - string: Docker registry access token (optional)
-#   openai_api_key     - string: OpenAI API Key (optional)
-#   elevenlabs_api_key - string: ElevenLabs API Key (optional)
-#   whisper            - object: Whisper configuration (max_contexts, gpu)
-#   segmenter          - object: Segmenter configuration (min_silence_size, max_segment_size)
+#   whisper            - object: Whisper configuration (vad, window)
+#   task_retention     - string: How long a finished task's record is kept, or 0 to keep them (default "24h")
 #   otel_endpoint      - string: OTEL exporter endpoint (optional)
 #   debug              - bool: Enable debug output (default false)
 
@@ -108,46 +106,27 @@ variable "otel_endpoint" {
 }
 
 variable "data" {
-  description = "Host path for media storage (optional)"
-  type        = string
-  default     = ""
-}
-
-
-variable "openai_api_key" {
-  description = "OpenAI API Key"
-  type        = string
-  default     = ""
-}
-
-variable "elevenlabs_api_key" {
-  description = "ElevenLabs API Key"
+  description = "Host path for models and tasks (optional)"
   type        = string
   default     = ""
 }
 
 variable "whisper" {
-  description = "Whisper configuration"
+  description = "Whisper configuration: voice activity detection (none, quality, low-bitrate, aggressive, very-aggressive) and the longest audio it runs on at once"
   type = object({
-    max_contexts = number
-    gpu          = bool
+    vad    = string
+    window = string
   })
   default = {
-    max_contexts = 0
-    gpu          = true
+    vad    = "none"
+    window = "5m"
   }
 }
 
-variable "segmenter" {
-  description = "Segmenter configuration"
-  type        = object({
-    min_silence_size = string
-    max_segment_size = string
-  })
-  default = {
-    min_silence_size = "500ms"
-    max_segment_size = "15m"
-  }
+variable "task_retention" {
+  description = "How long a finished task's record is kept, or 0 to keep them"
+  type        = string
+  default     = "24h"
 }
 
 ##########################################################################
@@ -216,8 +195,6 @@ job "gowhisper" {
         GOWHISPER_ADDR              = "0.0.0.0:8081"
         OTEL_EXPORTER_OTLP_ENDPOINT = var.otel_endpoint
         OTEL_SERVICE_NAME           = var.service_name
-        OPENAI_API_KEY              = var.openai_api_key
-        ELEVENLABS_API_KEY          = var.elevenlabs_api_key
       }
 
       config {
@@ -237,11 +214,8 @@ job "gowhisper" {
         args = concat(
           ["run"],
           var.debug ? ["--debug"] : [],
-          var.data != "" ? ["--models", "/data"] : [],
-          var.whisper.max_contexts != 0 ? ["--whisper.max-contexts", format("%d", var.whisper.max_contexts)] : [],
-          var.whisper.gpu ? ["--whisper.gpu=true"] : ["--whisper.gpu=false"],
-          var.segmenter.min_silence_size != "" ? ["--segmenter.min-silence-size", var.segmenter.min_silence_size] : [],
-          var.segmenter.max_segment_size != "" ? ["--segmenter.max-segment-size", var.segmenter.max_segment_size] : [],
+          ["--whisper-vad", var.whisper.vad, "--whisper-window", var.whisper.window],
+          ["--task-retention", var.task_retention],
         )
       }
     }

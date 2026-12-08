@@ -71,8 +71,35 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 		return httpresponse.ErrInternalError.With("whisper.cpp can't create a state")
 	}
 	defer sys.Whisper_free_state(state)
+
+	// whisper.cpp returns segments as it decodes them, every 30 seconds of a
+	// window, so they're passed on then. An error from fn stops the run.
+	var id int32
+	var stop error
+	var window struct {
+		start   time.Duration
+		samples []float32
+	}
 	params.SetStateAbortCallback(state, func() bool {
-		return ctx.Err() != nil
+		return stop != nil || ctx.Err() != nil
+	})
+	params.SetStateSegmentCallback(state, func(n int) {
+		total := state.NumSegments()
+		for i := max(total-n, 0); i < total && stop == nil; i++ {
+			segment := &schema.Segment{
+				Id:          id,
+				Start:       schema.Timestamp(window.start + state.SegmentT0(i)),
+				End:         schema.Timestamp(window.start + state.SegmentT1(i)),
+				Text:        state.SegmentText(i),
+				SpeakerTurn: state.SegmentSpeakerTurnNext(i),
+			}
+			id++
+			if fn != nil {
+				if err := fn(segment); err != nil {
+					stop = stopError{err}
+				}
+			}
+		}
 	})
 
 	// Decode and segment the audio
@@ -89,11 +116,6 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 
 	// Join the pieces between pauses into windows, and run the model on each
 	// window. A gap of silence ends a window, and isn't transcribed.
-	var id int32
-	var window struct {
-		start   time.Duration
-		samples []float32
-	}
 	run := func() (err error) {
 		if len(window.samples) == 0 {
 			return nil
@@ -109,10 +131,14 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 			onRun(&params, window.samples)
 		}
 		if err := sys.Whisper_full_with_state(m.ctx, state, params, window.samples); err != nil {
-			if ctx.Err() != nil {
+			if stop != nil {
+				return stop
+			} else if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			return httpresponse.ErrInternalError.With(err.Error())
+		} else if stop != nil {
+			return stop
 		} else if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -120,22 +146,6 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 		// The state keeps the text so far as the context for the next run,
 		// so the prompt is for the first one: whisper.cpp would add it again
 		params.SetPrompt("")
-
-		for i := range state.NumSegments() {
-			segment := &schema.Segment{
-				Id:          id,
-				Start:       schema.Timestamp(window.start + state.SegmentT0(i)),
-				End:         schema.Timestamp(window.start + state.SegmentT1(i)),
-				Text:        state.SegmentText(i),
-				SpeakerTurn: state.SegmentSpeakerTurnNext(i),
-			}
-			id++
-			if fn != nil {
-				if err := fn(segment); err != nil {
-					return stopError{err}
-				}
-			}
-		}
 		return nil
 	}
 	var failed bool // A window failed, so an error isn't from decoding
@@ -168,10 +178,10 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 	}
 
 	// Return fn's error as it is, even io.EOF
-	var stop stopError
+	var fnErr stopError
 	switch {
-	case errors.As(err, &stop):
-		return stop.err
+	case errors.As(err, &fnErr):
+		return fnErr.err
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case errors.Is(err, io.EOF):

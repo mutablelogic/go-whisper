@@ -1,9 +1,11 @@
 package test
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
 	"testing"
+	"time"
 
 	// Packages
 	gowhisper "github.com/mutablelogic/go-whisper"
@@ -30,7 +32,7 @@ var _ gowhisper.Task = (*Task)(nil)
 // LIFECYCLE
 
 // NewTaskManager returns a task manager, whose store is in a temporary
-// directory, and which is closed when the test ends
+// directory, which runs until the test ends
 func NewTaskManager(t testing.TB, opt ...task.Opt) *task.Manager {
 	t.Helper()
 	store, err := file.New(t.TempDir())
@@ -41,8 +43,26 @@ func NewTaskManager(t testing.TB, opt ...task.Opt) *task.Manager {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { manager.Close() })
+	t.Cleanup(RunTaskManager(t, manager))
 	return manager
+}
+
+// RunTaskManager runs a task manager, until the function it returns is
+// called, which cancels its running tasks, and waits for them to finish
+func RunTaskManager(t testing.TB, manager *task.Manager) func() {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error)
+	go func() { done <- manager.Run(ctx, nil) }()
+	for !manager.Running() {
+		time.Sleep(time.Millisecond)
+	}
+	return func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
 }
 
 // NewTask returns a task of the kind, asked to do request, which runs fn

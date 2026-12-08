@@ -97,9 +97,9 @@ func Test_Transcribe_004(t *testing.T) {
 	cancel()
 	assert.ErrorIs(model.Transcribe(ctx, open(t, sampleEN), schema.TranscribeRequest{}, nil), context.Canceled)
 
-	// Cancelled while running: a window can't be stopped part way, so
-	// time one window (the 20s clip), then cancel the whole sample (four
-	// windows) early: it stops within two windows
+	// Cancelled while running: whisper.cpp stops between its 30 second
+	// chunks, so time one chunk (the 20s clip), then cancel the whole
+	// sample early: it stops within two chunks
 	start := time.Now()
 	assert.NoError(model.Transcribe(context.Background(), frenchClip(t), schema.TranscribeRequest{}, nil))
 	window := time.Since(start)
@@ -128,6 +128,32 @@ func Test_Transcribe_004(t *testing.T) {
 
 	assert.NoError(model.Close())
 	assert.ErrorIs(model.Transcribe(context.Background(), open(t, sampleEN), schema.TranscribeRequest{}, nil), httpresponse.ErrConflict)
+}
+
+func Test_Transcribe_010(t *testing.T) {
+	// Segments arrive as whisper.cpp decodes each 30 seconds of a window,
+	// not when the window ends
+	assert := assert.New(t)
+	model := load(t, modelTiny).(gowhisper.Transcriber)
+	runs := 0
+	whisper.OnRun(t, func(string, time.Duration) { runs++ })
+	all, err := transcribe(model, open(t, sampleFR), schema.TranscribeRequest{})
+	assert.NoError(err)
+	assert.Equal(1, runs, "the sample is one window")
+
+	// Stop at the first segments: the rest of the window isn't decoded
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var first []*schema.Segment
+	assert.ErrorIs(model.Transcribe(ctx, open(t, sampleFR), schema.TranscribeRequest{}, func(s *schema.Segment) error {
+		first = append(first, s)
+		cancel()
+		return nil
+	}), context.Canceled)
+	t.Log("segments", len(all), "before cancelling", len(first))
+	assert.NotEmpty(first)
+	assert.Less(len(first), len(all))
+	assert.Less(time.Duration(first[len(first)-1].End), 31*time.Second)
 }
 
 func Test_Transcribe_005(t *testing.T) {

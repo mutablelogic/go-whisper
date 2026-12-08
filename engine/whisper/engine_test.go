@@ -40,7 +40,7 @@ func Test_Engine_001(t *testing.T) {
 	// Options out of range
 	for _, opt := range []whisper.Opt{
 		whisper.WithWindow(500 * time.Millisecond),
-		whisper.WithWindow(31 * time.Second),
+		whisper.WithWindow(whisper.MaxWindow + time.Second),
 		whisper.WithSilence(50*time.Millisecond, 0, 0),
 		whisper.WithSilence(0, -time.Second, 0),
 		whisper.WithSilence(0, 0, 1.5),

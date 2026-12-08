@@ -5,7 +5,8 @@
 #   docker compose --profile jetson up -d   # Jetson Orin on JetPack 6
 #   docker compose --profile cpu up -d      # no GPU
 #
-# Models are kept in the gowhisper volume. The API is on port 8081.
+# Models and tasks are kept in the gowhisper volume. The API is on port 8081,
+# at /api: its OpenAPI spec is at /api/openapi.html.
 
 x-gowhisper: &gowhisper
   image: ghcr.io/mutablelogic/go-whisper:${GOWHISPER_VERSION:-latest}

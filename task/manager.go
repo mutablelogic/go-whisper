@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -28,6 +29,7 @@ type Manager struct {
 	running map[uuid.UUID]*entry
 	closed  bool
 	wg      sync.WaitGroup
+	loop    atomic.Bool // While Run runs
 }
 
 // entry is a task which is running
@@ -61,9 +63,9 @@ func New(store Store, opt ...Opt) (*Manager, error) {
 	return m, nil
 }
 
-// Close cancels the running tasks, and waits for them to finish. Then no
+// close cancels the running tasks, and waits for them to finish. Then no
 // more tasks are added.
-func (m *Manager) Close() error {
+func (m *Manager) close() {
 	m.mu.Lock()
 	m.closed = true
 	for _, e := range m.running {
@@ -71,7 +73,6 @@ func (m *Manager) Close() error {
 	}
 	m.mu.Unlock()
 	m.wg.Wait()
-	return nil
 }
 
 ///////////////////////////////////////////////////////////////////////////////

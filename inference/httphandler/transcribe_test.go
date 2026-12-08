@@ -116,12 +116,32 @@ func Test_Transcribe_004(t *testing.T) {
 	assert.Equal(http.StatusBadRequest, status)
 }
 
+func Test_Transcribe_006(t *testing.T) {
+	// A client which waits to be asked to continue before it sends the
+	// audio, as curl does with a large body, is asked before the stream
+	// starts
+	assert := assert.New(t)
+	server := newServer(t)
+	client := &http.Client{Transport: &http.Transport{ExpectContinueTimeout: time.Minute}}
+	req, err := http.NewRequest(http.MethodPost, server.URL+"/api/transcribe?model=one", strings.NewReader("hello\nworld\n"))
+	require.NoError(t, err)
+	req.Header.Set("Expect", "100-continue")
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal([]string{schema.EventTask, schema.EventSegment, schema.EventSegment, schema.EventDone}, names(events(t, body)))
+}
+
 func Test_Transcribe_005(t *testing.T) {
 	// Closing the request cancels the task, which finishes
 	assert := assert.New(t)
 	server := newServer(t)
 	r, w := io.Pipe()
 	defer w.Close()
+	go w.Write([]byte("hello\n")) // The start of the audio, which is uploaded until the request is closed
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/api/transcribe?model=one", r)
@@ -133,17 +153,7 @@ func Test_Transcribe_005(t *testing.T) {
 
 	// Read the task's event, then close the request while the audio is
 	// being uploaded
-	var task schema.Task
-	scanner := bufio.NewScanner(resp.Body)
-	for name := ""; scanner.Scan(); {
-		if line := scanner.Text(); strings.HasPrefix(line, "event: ") {
-			name = strings.TrimPrefix(line, "event: ")
-		} else if name == schema.EventTask && strings.HasPrefix(line, "data: ") {
-			task = decode[schema.Task](t, []byte(strings.TrimPrefix(line, "data: ")))
-			break
-		}
-	}
-	require.NotEmpty(t, task.Kind)
+	task := taskEvent(t, resp.Body)
 	cancel()
 
 	// The task finishes, without finishing the audio
@@ -154,8 +164,56 @@ func Test_Transcribe_005(t *testing.T) {
 	}
 }
 
+func Test_Transcribe_007(t *testing.T) {
+	// An upload which stalls is interrupted when the server stops, which
+	// doesn't close its connection, so its task finishes
+	assert := assert.New(t)
+	server := newServer(t)
+	r, w := io.Pipe()
+	defer w.Close()
+	go w.Write([]byte("hello\n")) // The start of the audio, then nothing more
+	req, err := http.NewRequest(http.MethodPost, server.URL+"/api/transcribe?model=one", r)
+	require.NoError(t, err)
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	task := taskEvent(t, resp.Body)
+
+	// The task is still reading the audio until the server stops
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err = server.manager.Tasks().Wait(ctx, task.Id)
+	assert.ErrorIs(err, context.DeadlineExceeded)
+	server.stop()
+	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	record, err := server.manager.Tasks().Wait(ctx, task.Id)
+	if assert.NoError(err) {
+		assert.True(record.State.Finished())
+		assert.NotEqual(schema.StateDone, record.State)
+	}
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // HELPERS
+
+// taskEvent reads a stream until its task's event, and returns the task
+func taskEvent(t *testing.T, r io.Reader) schema.Task {
+	t.Helper()
+	var task schema.Task
+	scanner := bufio.NewScanner(r)
+	for name := ""; scanner.Scan(); {
+		if line := scanner.Text(); strings.HasPrefix(line, "event: ") {
+			name = strings.TrimPrefix(line, "event: ")
+		} else if name == schema.EventTask && strings.HasPrefix(line, "data: ") {
+			task = decode[schema.Task](t, []byte(strings.TrimPrefix(line, "data: ")))
+			break
+		}
+	}
+	require.NotEmpty(t, task.Kind)
+	return task
+}
 
 // newForm returns a form with the values, then a file with each content
 func newForm(t *testing.T, values map[string]string, files ...string) (string, io.Reader) {

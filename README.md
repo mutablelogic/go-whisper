@@ -3,58 +3,38 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/mutablelogic/go-whisper.svg)](https://pkg.go.dev/github.com/mutablelogic/go-whisper)
 [![License](https://img.shields.io/badge/license-Apache-blue.svg)](LICENSE)
 
-A unified speech-to-text and translation service that provides a single API for multiple providers:
-
-- **Local Models**: High-performance transcription using [whisper.cpp](https://github.com/ggerganov/whisper.cpp) with GPU acceleration
-- **Commercial Models**: Cloud-based transcription using OpenAI Whisper and ElevenLabs APIs with advanced features like speaker diarization
+A speech-to-text and translation server for [whisper.cpp](https://github.com/ggerganov/whisper.cpp) models, with GPU acceleration.
 
 ## Features
 
-- **Command Line Interface**: Downloadable CLI for communicating with the server for  audio processing
-- **Download and Realtime Transcription** with JSON, SRT, VTT, and text output formats
-- **HTTP API Server**: RESTful API for transcription and translation service
-- **Docker Support**: Pre-built GPU-enabled containers for easy deployment of the service
-- **GPU Support**: CUDA, Vulkan, and Metal (macOS) acceleration for local models
-- **Model Management**: Download, cache, and manage models locally
+- **HTTP API**: pull models from Hugging Face, transcribe and translate audio as it's uploaded, with results as JSON or a stream of segments
+- **Tasks**: each transcription is a task, whose record is kept
+- **Docker**: one image picks CUDA, Vulkan or the CPU at runtime
+- **GPU Support**: CUDA, Vulkan, and Metal (macOS)
+
+Remote engines (OpenAI, ElevenLabs) and the command line client are being rewritten for the new API.
 
 ## Quick Start
 
-Get started quickly with Docker as the server:
-
 ```bash
-# Set API keys for commercial providers (optional)
-export OPENAI_API_KEY="your-key-here"
-export ELEVENLABS_API_KEY="your-key-here"
-
 # Start the CPU-only server
 docker volume create whisper
-docker run -d --name whisper-server \
-  --env OPENAI_API_KEY --env ELEVENLABS_API_KEY \
-  -v whisper:/data -p 8081:8081 \
+docker run -d --name whisper-server -v whisper:/data -p 8081:8081 \
   ghcr.io/mutablelogic/go-whisper run
+
+# Pull a model, and keep it loaded for an hour after each use
+curl -X POST localhost:8081/api/model -H 'Content-Type: application/json' -d '{"model":"ggml-medium-q5_0","keep_alive":3600000000000}'
+
+# Transcribe, or stream the segments as they're transcribed
+curl --data-binary @your-audio.wav 'localhost:8081/api/transcribe?model=ggml-medium-q5_0'
+curl --data-binary @your-audio.wav -H 'Accept: text/event-stream' 'localhost:8081/api/transcribe?model=ggml-medium-q5_0'
 ```
 
-You'll then need to run the gowhisper CLI to interact with the server. Download it from [GitHub Releases](https://github.com/mutablelogic/go-whisper/releases) or [build from source](doc/build.md):
-
-```bash
-# Set the server address for CLI commands
-export GOWHISPER_ADDR="localhost:8081"
-
-# Download a local model
-gowhisper download ggml-medium-q5_0.bin
-
-# Transcribe with local model to SRT
-gowhisper transcribe ggml-medium-q5_0 your-audio.wav --format srt
-
-# Or use OpenAI (requires OPENAI_API_KEY)
-gowhisper transcribe whisper-1 your-audio.wav
-```
-
-The following sections provide detailed information about deployment, CLI usage, and building from source. For HTTP API documentation, see the [API Reference](doc/API.md).
+See the [API Reference](doc/API.md), or the OpenAPI spec the server serves at `/api/openapi.html`.
 
 ## Model Support
 
-Available local models can be downloaded from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp) using the `gowhisper download-model` command.
+Models are in whisper.cpp's catalog, and are pulled from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp) with `POST /api/model`.
 
 - *Transcription* is the process of converting spoken language into written text, in any language supported by the model.
 - *Translation* is the process of converting spoken language into written text in English, regardless of the original language.
@@ -66,41 +46,28 @@ Available local models can be downloaded from [Hugging Face](https://huggingface
 | GGML Whisper `*-en.bin` | ✅ |  |  | ✅ |
 | GGML Whisper `*.bin` | ✅ | ✅ |  | ✅ |
 | GGML Whisper `ggml-small.en-tdrz.bin`[^1] | ✅ |  | ✅ | ✅ |
-| OpenAI `whisper-1` [^2] | ✅ | ✅ |  | |
-| OpenAI `gpt-4o-*-transcribe` [^4],[^5] | ✅ | |  | ✅ [^6] |
-| OpenAI `gpt-4o-transcribe-diarize` [^7] | ✅ | | ✅ | ✅ |
-| ElevenLabs `scribe_v1`,`scribe_v2` [^3] | ✅ |  |  ✅ | |
 
 [^1]: <https://huggingface.co/akashmjn/tinydiarize-whisper.cpp>
-[^2]: <https://platform.openai.com/docs/models/whisper-1>
-[^3]: <https://elevenlabs.io/docs/models#scribe-v1>
-[^4]: <https://platform.openai.com/docs/models/gpt-4o-transcribe>
-[^5]: <https://platform.openai.com/docs/models/gpt-4o-mini-transcribe>
-[^6]: Realtime streaming with `gpt-4o-*-transcribe` models emits text deltas only (no timestamps)
-[^7]: Realtime streaming with `gpt-4o-transcribe-diarize` emits complete segments with speaker labels and timestamps
 
 ## Docker Deployment
 
 Docker images [are available](https://github.com/orgs/mutablelogic/packages?repo_name=go-whisper) for Linux on amd64 and arm64, and for Jetson. One image picks CUDA, Vulkan or the CPU at runtime. See the [Docker Guide](doc/docker.md).
 
-## CLI Usage Examples
+## Running the Server
 
-The `gowhisper` CLI tool provides a unified interface for all providers.
+`gowhisper run` runs the server. Its data folder is `$XDG_DATA_HOME/gowhisper` on Linux, and `~/Library/Application Support/gowhisper` on macOS: models are in its `models` folder, and tasks' records in its `tasks` folder.
 
-| Command | Description | Example |
-|---------|-------------|---------|
-| `models` | List all available models | `gowhisper models` |
-| `model` | Get information about a specific model | `gowhisper model ggml-medium-q5_0` |
-| `download-model` | Download a model | `gowhisper download-model ggml-medium-q5_0.bin` |
-| `delete-model` | Delete a local model | `gowhisper delete-model ggml-medium-q5_0` |
-| `transcribe` | Transcribe audio with local model | `gowhisper transcribe ggml-medium-q5_0 samples/jfk.wav` |
-| `transcribe` | Transcribe with OpenAI (requires API key) | `gowhisper transcribe whisper-1 samples/jfk.wav` |
-| `transcribe` | Transcribe with ElevenLabs diarization | `gowhisper transcribe scribe_v1 samples/meeting.wav --format srt --diarize` |
-| `translate` | Translate to English with local model | `gowhisper translate ggml-medium-q5_0 samples/de-podcast.wav` |
-| `translate` | Translate with OpenAI | `gowhisper translate whisper-1 samples/de-podcast.wav` |
-| `run` | Run the server | `gowhisper run --http.addr localhost:8081` |
+| Flag | Description | Default |
+|------|-------------|---------|
+| `--http.addr` | Listen address, or `GOWHISPER_ADDR` | `localhost:8084` |
+| `--http.prefix` | The API's path | `/api` |
+| `--[no-]whisper` | Load whisper.cpp's models | on |
+| `--whisper-vad` | Voice activity detection, which decides audio isn't speech: `none`, `quality`, `low-bitrate`, `aggressive` or `very-aggressive` | `none` |
+| `--whisper-window` | The longest audio whisper.cpp runs on at once, cut at a pause, 1s to 30m | `5m` |
+| `--task-retention` | How long a finished task's record is kept, or `0` to keep them | `24h` |
+| `--debug` | Debug logging | |
 
-Use `gowhisper --help` or `gowhisper <command> --help` for more options and detailed usage information.
+Use `gowhisper run --help` for the rest.
 
 ## Development
 
@@ -110,15 +77,11 @@ Use `gowhisper --help` or `gowhisper <command> --help` for more options and deta
 - `engine` has the engines: [`whisper/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/engine/whisper) loads whisper.cpp's models. The types they share are in [`schema`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/schema)
 - [`inference`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/inference) has the manager of the engines, which makes tasks, such as transcribe and translate, of requests: it loads each request's model with the engine which has it
 - [`test`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/test) has fakes for tests: an engine, a task context and a reader
-- `cmd` contains the command-line tool, which can also be run as an OpenAPI-compatible HTTP server
-- `pkg` contains the `whisper` service and client:
-  - [`whisper/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/pkg/whisper) - Core whisper.cpp bindings and local transcription
-  - [`openai/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/pkg/openai) - OpenAI Whisper API client integration
-  - [`elevenlabs/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/pkg/elevenlabs) - ElevenLabs API client integration
-  - [`httpclient/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/pkg/httpclient) - HTTP client utilities
-  - [`httphandler/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/pkg/httphandler) - HTTP server handlers and routing
-  - [`schema/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/pkg/schema) - API schema definitions and types
-  - [`manager.go`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/pkg) - Service orchestration and provider routing
+- [`model`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/model) caches models on disk, pulled from Hugging Face
+- [`task`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/task) runs tasks, and keeps their records in a store
+- `inference/httphandler` is the HTTP API, and `inference/cmd` and `task/cmd` the server's flags
+- `cmd/gowhisper` is the server
+- `pkg` has the old service, client and remote engines, which are being replaced
 - `sys` contains the [bindings](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/whisper) to the `whisper.cpp` library, and `sys/ggml`, which loads ggml's GPU backends at runtime
 - `third_party` has submodules: docker-cudaml, which builds ggml and whisper.cpp, and go-media, which builds FFmpeg
 
@@ -126,73 +89,44 @@ See [Using go-whisper from Go](doc/golang.md) for an example of the engines and 
 
 ### Architecture
 
-This diagram shows the relationship between clients, the go-whisper server, and backend services.
-
 ```mermaid
 %%{init: {"flowchart": {"htmlLabels": false}} }%%
 flowchart LR
-    subgraph Client["gowhisper clients"]
+    Client["`HTTP clients`"]
+
+    subgraph Server["cmd/gowhisper"]
         direction TB
-        CLI["`**cmd/gowhisper**
-        CLI Tool`"]
-        SDK["`**pkg/httpclient**
-        SDK Client`"]
+        API["`**inference/httphandler**
+        HTTP API`"]
+        Inference["`**inference**
+        Inference manager`"]
+        Tasks["`**task**
+        Task manager`"]
+        Cache["`**model**
+        Model cache`"]
+        Engine["`**engine/whisper**
+        Whisper engine`"]
+        SysWhisper["`**sys/whisper**
+        whisper.cpp`"]
+        GoMedia["`**go-media**
+        FFmpeg decoding and segmentation`"]
     end
 
-    subgraph Backend["gowhisper server"]
-        direction TB
-        subgraph Server["HTTP Server"]
-            direction TB
-            API["`**pkg/httphandler**
-            REST API`"]
-            Orch["`**pkg/manager**
-            Orchestrator`"]
-            WS["`**pkg/whisper**
-            Whisper Engine`"]
-            Models["`**pkg/whisper/store**
-            Local Models`"]
-        end
+    HF["`Hugging Face`"]
 
-        subgraph Bindings["Native Bindings"]
-            direction TB
-            SysWhisper["`**sys/whisper**
-            whisper.cpp bindings`"]
-            WhisperCpp["`**whisper.cpp**
-            C++ library`"]
-            GoMedia["`**go-media**
-            ffmpeg bindings, audio decoding and segmentation`"]
-            FFmpeg["`**FFmpeg**
-            C libraries`"]
-            SysWhisper --> WhisperCpp
-            GoMedia --> FFmpeg
-        end
-
-        subgraph Cloud["Cloud Services"]
-            direction TB
-            OpenAI["`**pkg/openai**
-            OpenAI API`"]
-            ElevenLabs["`**pkg/elevenlabs**
-            ElevenLabs API`"]
-        end
-    end
-
-    CLI --> API
-    SDK --> API
-    API --> Orch
-    Orch --> WS
-    WS --> Models
-    WS --> SysWhisper
-    WS --> GoMedia
-    Orch --> OpenAI
-    Orch --> ElevenLabs
-
-    style Backend stroke-dasharray: 5 5
+    Client --> API
+    API --> Inference
+    Inference --> Tasks
+    Inference --> Cache
+    Inference --> Engine
+    Cache --> HF
+    Engine --> SysWhisper
+    Engine --> GoMedia
 ```
 
 ### Building
 
-See the [Build Guide](doc/build.md): `make` builds the libraries and `build/gowhisper`, `make docker` the image,
-and `make gowhisper-client` the client alone.
+See the [Build Guide](doc/build.md): `make` builds the libraries and `build/gowhisper`, and `make docker` the image.
 
 ## Contributing & License
 
