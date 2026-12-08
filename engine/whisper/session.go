@@ -165,5 +165,9 @@ func (s *session) run(ctx context.Context, samples []float32) error {
 	if err != nil {
 		return httpresponse.ErrInternalError.With(err.Error())
 	}
+
+	// The state keeps the text so far as the context for the next run, so the
+	// prompt is only for the first one: whisper.cpp adds it again on every run
+	s.params.SetPrompt("")
 	return nil
 }

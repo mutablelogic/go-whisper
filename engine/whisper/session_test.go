@@ -55,6 +55,29 @@ func Test_Session_001(t *testing.T) {
 	}
 }
 
+func Test_Session_006(t *testing.T) {
+	// The prompt is for the first run only, which isn't one with no audio or
+	// a cancelled context
+	assert := assert.New(t)
+	model := load(t, modelTiny)
+	session, err := model.(gowhisper.Transcriber).Transcription(schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Prompt: ptr("President Kennedy")}})
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	defer session.Close()
+	audio := samples(t, sampleEN)
+
+	assert.NoError(session.Transcribe(context.Background(), gowhisper.Audio{SampleRate: audio.SampleRate}, nil))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.Error(session.Transcribe(ctx, audio, nil))
+	assert.Equal("President Kennedy", whisper.SessionPrompt(session))
+
+	assert.NoError(session.Transcribe(context.Background(), audio, nil))
+	assert.Empty(whisper.SessionPrompt(session))
+	assert.NoError(session.Transcribe(context.Background(), audio, nil))
+}
+
 func Test_Session_002(t *testing.T) {
 	// Sessions on one model run at the same time
 	assert := assert.New(t)

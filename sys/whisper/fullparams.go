@@ -307,13 +307,25 @@ func (c *FullParams) Temperature() float32 {
 	return float32(c.temperature)
 }
 
+// SetPrompt sets the initial prompt, or removes it when v is empty
 func (c *FullParams) SetPrompt(v string) {
 	// Free old prompt if it exists
 	if c.initial_prompt != nil {
 		C.free(unsafe.Pointer(c.initial_prompt))
+		c.initial_prompt = nil
 	}
 	// Allocate new prompt
-	c.initial_prompt = C.CString(v)
+	if v != "" {
+		c.initial_prompt = C.CString(v)
+	}
+}
+
+// Prompt returns the initial prompt, or an empty string
+func (c *FullParams) Prompt() string {
+	if c.initial_prompt == nil {
+		return ""
+	}
+	return C.GoString(c.initial_prompt)
 }
 
 func (c *FullParams) SetProgressCallback(ctx *Context, cb ProgressCallback) {
