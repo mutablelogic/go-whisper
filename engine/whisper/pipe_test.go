@@ -35,25 +35,29 @@ func Test_Pipe_001(t *testing.T) {
 	c := newPipeClient(t, timeout)
 
 	// Write the audio to a pipe at the pace it plays, a tenth of a second
-	// at a time
+	// at a time. last is when the last of it is written, so a segment which
+	// arrives before then wasn't waiting for all the audio.
 	r, w := io.Pipe()
-	var sent time.Time
+	var last time.Time
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		defer w.Close()
 		chunk := byteRate / 10
 		for len(data) > 0 {
 			n := min(chunk, len(data))
+			if n == len(data) {
+				last = time.Now()
+			}
 			if _, err := w.Write(data[:n]); err != nil {
 				return
 			}
-			data = data[n:]
-			time.Sleep(100 * time.Millisecond)
+			if data = data[n:]; len(data) > 0 {
+				time.Sleep(100 * time.Millisecond)
+			}
 		}
-		sent = time.Now()
 	})
 
-	// The first segment arrives before the audio is all sent
+	// The first segment arrives before the last of the audio is written
 	var first time.Time
 	var segments []*schema.Segment
 	start := time.Now()
@@ -70,9 +74,9 @@ func Test_Pipe_001(t *testing.T) {
 	if !assert.NoError(err) || !assert.NotEmpty(segments) {
 		t.FailNow()
 	}
-	t.Log("first segment after", first.Sub(start), "audio sent after", sent.Sub(start))
-	assert.Greater(sent.Sub(start), 10*timeout, "the upload is longer than the server's timeouts")
-	assert.True(first.Before(sent), "a segment arrived before the audio was sent")
+	t.Log("first segment after", first.Sub(start), "last of the audio written after", last.Sub(start))
+	assert.Greater(last.Sub(start), 10*timeout, "the upload is longer than the server's timeouts")
+	assert.True(first.Before(last), "a segment arrived before the last of the audio was written")
 	assert.Equal(2, strings.Count(words(segments), jfk))
 	assert.Greater(time.Duration(result.Duration), 20*time.Second)
 }
