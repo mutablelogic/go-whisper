@@ -37,16 +37,8 @@ const tasksDir = "tasks"
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
-// WithTaskManager creates the task manager, whose tasks' records are in the
-// command's data folder, with the command's tracer and the flags' retention,
-// and calls the function
-// with the manager, and the command, whose context is cancelled when the
-// manager stops running with an error. Tasks which were queued or running
-// when the server last stopped are set to an error. The manager runs until
-// the function returns, or the command's context is cancelled, when the
-// running tasks are cancelled, and waited for, so requests waiting for them
-// finish, rather than holding up the server's shutdown. The tasks' HTTP API
-// is registered with the server, when there is one.
+// WithTaskManager creates the task manager which stores the persistent
+// tasks on the filesystem.
 func (flags *Flags) WithTaskManager(ctx server.Cmd, runner *cmd.RunServer, fn func(server.Cmd, *task.Manager) error) error {
 	data, err := ctx.DataDir()
 	if err != nil {
