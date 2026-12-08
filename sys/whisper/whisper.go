@@ -57,7 +57,7 @@ func Whisper_free(ctx *Context) {
 	if ctx == nil {
 		return
 	}
-	removeCallbacks(ctx)
+	removeCallbacksFor(unsafe.Pointer(ctx))
 	C.whisper_free((*C.struct_whisper_context)(ctx))
 }
 

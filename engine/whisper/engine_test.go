@@ -19,7 +19,7 @@ import (
 const (
 	modelsDir = "../../build/models"
 	modelTiny = "ggml-tiny.en.bin"
-	modelURL  = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + modelTiny
+	modelURL  = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
 )
 
 func Test_Engine_001(t *testing.T) {
@@ -79,7 +79,7 @@ func Test_Engine_003(t *testing.T) {
 func Test_Engine_004(t *testing.T) {
 	// A model is loaded, and unloaded, more than once
 	assert := assert.New(t)
-	engine, err := whisper.New(tinyModel(t))
+	engine, err := whisper.New(modelDir(t, modelTiny))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -95,18 +95,18 @@ func Test_Engine_004(t *testing.T) {
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
-// tinyModel returns the directory of the tiny model, which is downloaded
-// when it isn't there, through a temporary file, so another package's test
-// never sees part of it
-func tinyModel(t *testing.T) string {
+// modelDir returns the directory of a model, which is downloaded when it
+// isn't there, through a temporary file, so another package's test never
+// sees part of it
+func modelDir(t *testing.T, name string) string {
 	t.Helper()
-	if _, err := os.Stat(filepath.Join(modelsDir, modelTiny)); err == nil {
+	if _, err := os.Stat(filepath.Join(modelsDir, name)); err == nil {
 		return modelsDir
 	}
 	if err := os.MkdirAll(modelsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := download(modelURL, filepath.Join(modelsDir, modelTiny)); err != nil {
+	if err := download(modelURL+name, filepath.Join(modelsDir, name)); err != nil {
 		t.Skip("can't download the model:", err)
 	}
 	return modelsDir

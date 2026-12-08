@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 
 	// Packages
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
@@ -21,13 +22,16 @@ type Engine struct {
 	dir string
 }
 
-// Model is a whisper.cpp model, loaded into memory
+// Model is a whisper.cpp model, loaded into memory. Its sessions run at the
+// same time, each with its own state.
 type Model struct {
+	mu  sync.RWMutex // Held for writing to free the model, for reading to use it
 	ctx *sys.Context
 }
 
 var _ gowhisper.Engine = (*Engine)(nil)
-var _ gowhisper.Instance = (*Model)(nil)
+var _ gowhisper.Transcriber = (*Model)(nil)
+var _ gowhisper.Translator = (*Model)(nil)
 
 ///////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
@@ -42,8 +46,11 @@ func New(dir string) (*Engine, error) {
 	return &Engine{dir: dir}, nil
 }
 
-// Close unloads the model. It can be called more than once.
+// Close unloads the model, after any transcription in progress. Its sessions
+// can then only be closed. It can be called more than once.
 func (m *Model) Close() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.ctx != nil {
 		sys.Whisper_free(m.ctx)
 		m.ctx = nil
