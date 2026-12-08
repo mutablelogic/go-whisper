@@ -34,7 +34,7 @@ See the [API Reference](doc/API.md), or the OpenAPI spec the server serves at `/
 
 ## Model Support
 
-Models are in whisper.cpp's catalog, and are pulled from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp) with `POST /api/model`.
+Models are in the engines' catalogs, and are pulled from Hugging Face, [whisper.cpp's](https://huggingface.co/ggerganov/whisper.cpp) and [Parakeet's](https://huggingface.co/ggml-org/parakeet-GGUF), with `POST /api/model`.
 
 - *Transcription* is the process of converting spoken language into written text, in any language supported by the model.
 - *Translation* is the process of converting spoken language into written text in English, regardless of the original language.
@@ -46,8 +46,10 @@ Models are in whisper.cpp's catalog, and are pulled from [Hugging Face](https://
 | GGML Whisper `*-en.bin` | ✅ |  |  | ✅ |
 | GGML Whisper `*.bin` | ✅ | ✅ |  | ✅ |
 | GGML Whisper `ggml-small.en-tdrz.bin`[^1] | ✅ |  | ✅ | ✅ |
+| GGML Parakeet `ggml-parakeet-tdt-0.6b-v3-*.bin`[^2] | ✅ |  |  | ✅ |
 
 [^1]: <https://huggingface.co/akashmjn/tinydiarize-whisper.cpp>
+[^2]: NVIDIA's Parakeet TDT 0.6B v3, in 25 European languages, which it detects: a request can't set the language, and the result has none.
 
 ## Docker Deployment
 
