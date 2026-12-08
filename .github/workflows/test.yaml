@@ -33,11 +33,6 @@ jobs:
         with:
           submodules: true
           fetch-depth: 0
-      # ml-dev, with CUDA, is several gigabytes
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
-          df -h /
       - uses: docker/setup-buildx-action@v4
       # For buildx's GitHub Actions cache, which keeps the FFmpeg layer
       - uses: crazy-max/ghaction-github-runtime@v4
