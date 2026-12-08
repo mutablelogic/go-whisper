@@ -31,9 +31,14 @@ type transcribeTask struct {
 // progress is the end of the last segment, in milliseconds, and its result
 // is the schema.Transcription so far. Delete closes r when it's an
 // io.Closer. Returns ErrNotFound when no engine has the model, and
-// ErrBadRequest when the model doesn't transcribe.
+// ErrBadRequest when the model doesn't transcribe, or diarize when the
+// request asks it to.
 func (m *Manager) TranscribeTask(r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) (gowhisper.Task, error) {
-	if err := m.can(req.Model, schema.CapabilityTranscribe); err != nil {
+	capabilities := []schema.Capability{schema.CapabilityTranscribe}
+	if req.Diarize != nil && *req.Diarize {
+		capabilities = append(capabilities, schema.CapabilityDiarize)
+	}
+	if err := m.can(req.Model, capabilities...); err != nil {
 		return nil, err
 	}
 	return &transcribeTask{kind: schema.CapabilityTranscribe, r: r, fn: fn, run: func(ctx gowhisper.TaskContext, fn gowhisper.SegmentFn) error {
@@ -105,13 +110,16 @@ func (t *transcribeTask) Delete() error {
 // PRIVATE METHODS
 
 // can returns an error unless an engine has the model, and it has the
-// capability
-func (m *Manager) can(id string, c schema.Capability) error {
+// capabilities
+func (m *Manager) can(id string, capabilities ...schema.Capability) error {
 	model, _, err := m.Model(context.Background(), id)
 	if err != nil {
 		return err
-	} else if !model.Can(c) {
-		return httpresponse.ErrBadRequest.Withf("model %q can't %s", id, c)
+	}
+	for _, c := range capabilities {
+		if !model.Can(c) {
+			return httpresponse.ErrBadRequest.Withf("model %q can't %s", id, c)
+		}
 	}
 	return nil
 }

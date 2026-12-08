@@ -104,6 +104,17 @@ func Test_Transcribe_003(t *testing.T) {
 	_, err = manager.TranslateTask(r, schema.TranslateRequest{Model: "one"}, nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 
+	// Diarizing needs a model which diarizes, unless it's false
+	diarize := func(model string, v bool) schema.TranscribeRequest {
+		return schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: model}, Diarize: &v}
+	}
+	_, err = manager.TranscribeTask(r, diarize("one", true), nil)
+	assert.ErrorIs(err, httpresponse.ErrBadRequest)
+	_, err = manager.TranscribeTask(r, diarize("one", false), nil)
+	assert.NoError(err)
+	_, err = manager.TranscribeTask(r, diarize("transcriber", true), nil)
+	assert.NoError(err)
+
 	task, err := manager.TranslateTask(r, schema.TranslateRequest{Model: "transcriber"}, nil)
 	if assert.NoError(err) {
 		assert.ErrorIs(task.Run(&taskContext{Context: context.Background()}), httpresponse.ErrBadRequest)

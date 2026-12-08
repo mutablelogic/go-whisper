@@ -31,7 +31,7 @@ type engine struct {
 func newEngine(name string, ids ...string) *engine {
 	e := &engine{name: name, reqs: &requests{}}
 	for _, id := range ids {
-		e.models = append(e.models, schema.Model{Id: id, Path: id, Capabilities: []schema.Capability{schema.CapabilityTranscribe, schema.CapabilityTranslate}})
+		e.models = append(e.models, schema.Model{Id: id, Path: id, Capabilities: []schema.Capability{schema.CapabilityTranscribe, schema.CapabilityTranslate, schema.CapabilityDiarize}})
 	}
 	return e
 }
