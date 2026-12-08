@@ -1,0 +1,51 @@
+package schema
+
+import (
+	"encoding/json"
+	"time"
+
+	// Packages
+	types "github.com/mutablelogic/go-server/pkg/types"
+)
+
+///////////////////////////////////////////////////////////////////////////////
+// TYPES
+
+// Segment is a piece of a transcription, with its times from the start of
+// the audio
+type Segment struct {
+	Id          int32     `json:"id"`
+	Start       Timestamp `json:"start"`
+	End         Timestamp `json:"end"`
+	Text        string    `json:"text"`
+	Tokens      []string  `json:"tokens,omitempty"`
+	Speaker     string    `json:"speaker,omitempty"`
+	SpeakerTurn bool      `json:"speaker_turn,omitempty"`
+}
+
+// Timestamp is a time from the start of the audio, which is in seconds in
+// JSON
+type Timestamp time.Duration
+
+///////////////////////////////////////////////////////////////////////////////
+// STRINGIFY
+
+func (s *Segment) String() string {
+	return types.Stringify(*s)
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// JSON
+
+func (t Timestamp) MarshalJSON() ([]byte, error) {
+	return json.Marshal(time.Duration(t).Seconds())
+}
+
+func (t *Timestamp) UnmarshalJSON(data []byte) error {
+	var seconds float64
+	if err := json.Unmarshal(data, &seconds); err != nil {
+		return err
+	}
+	*t = Timestamp(time.Duration(seconds * float64(time.Second)))
+	return nil
+}
