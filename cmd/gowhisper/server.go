@@ -17,6 +17,7 @@ import (
 	// Packages
 	client "github.com/mutablelogic/go-client"
 	otel "github.com/mutablelogic/go-client/pkg/otel"
+	transport "github.com/mutablelogic/go-client/pkg/transport"
 	"github.com/mutablelogic/go-media/segmenter"
 	httpserver "github.com/mutablelogic/go-server/pkg/httpserver"
 	pkg "github.com/mutablelogic/go-whisper/pkg"
@@ -103,7 +104,9 @@ func (cmd *RunServer) Run(ctx *Globals) error {
 	}
 	if ctx.Debug {
 		// Enable HTTP tracing for OpenAI and ElevenLabs clients
-		managerOpts = append(managerOpts, pkg.WithClientOpts(client.OptTrace(os.Stderr, false)))
+		managerOpts = append(managerOpts, pkg.WithClientOpts(client.OptTransport(func(parent http.RoundTripper) http.RoundTripper {
+			return transport.NewLogging(os.Stderr, parent, false)
+		})))
 	}
 	if ctx.HTTP.Timeout > 0 {
 		// Set HTTP client timeout for OpenAI and ElevenLabs clients

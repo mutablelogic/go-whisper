@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
@@ -18,6 +19,7 @@ import (
 	kong "github.com/alecthomas/kong"
 	client "github.com/mutablelogic/go-client"
 	otel "github.com/mutablelogic/go-client/pkg/otel"
+	transport "github.com/mutablelogic/go-client/pkg/transport"
 	logger "github.com/mutablelogic/go-server/pkg/logger"
 	httpclient "github.com/mutablelogic/go-whisper/pkg/httpclient"
 	trace "go.opentelemetry.io/otel/trace"
@@ -167,7 +169,9 @@ func (g *Globals) clientEndpoint(suffix string) (string, []client.ClientOpt, err
 	// Client options
 	opts := []client.ClientOpt{}
 	if g.Debug {
-		opts = append(opts, client.OptTrace(os.Stderr, true))
+		opts = append(opts, client.OptTransport(func(parent http.RoundTripper) http.RoundTripper {
+			return transport.NewLogging(os.Stderr, parent, true)
+		}))
 	}
 	if g.tracer != nil {
 		opts = append(opts, client.OptTracer(g.tracer))
