@@ -33,8 +33,7 @@
   <label for="server">Server</label>
   <input id="server" value="http://localhost:8084/api">
   <label for="model">Model</label>
-  <input id="model" list="models">
-  <datalist id="models"></datalist>
+  <select id="model"></select>
   <label for="task">Task</label>
   <select id="task"><option>transcribe</option><option>translate</option></select>
   <label for="language">Language</label>
@@ -96,8 +95,9 @@ async function models() {
     const response = await fetch($('server').value.replace(/\/$/, '') + '/model');
     const list = await response.json();
     const pulled = (list.body || []).filter(m => m.pulled_at && (m.capabilities || []).includes($('task').value));
-    $('models').replaceChildren(...pulled.map(m => new Option(m.id + ' (' + m.owned_by + ')', m.id)));
-    if (pulled.length && !pulled.some(m => m.id === $('model').value)) $('model').value = pulled[0].id;
+    const chosen = $('model').value;
+    $('model').replaceChildren(...pulled.map(m => new Option(m.id + ' (' + m.owned_by + ')', m.id)));
+    if (pulled.some(m => m.id === chosen)) $('model').value = chosen;
     if (!pulled.length) status('No model which can ' + $('task').value + ' is pulled.', true);
   } catch (err) {
     status('Can\'t list the models: ' + err.message, true);
@@ -106,7 +106,7 @@ async function models() {
 
 async function start() {
   $('start').disabled = true;
-  const query = new URLSearchParams({ model: $('model').value.trim() });
+  const query = new URLSearchParams({ model: $('model').value });
   if ($('language').value.trim()) query.set('language', $('language').value.trim());
   const url = $('server').value.replace(/\/$/, '').replace(/^http/, 'ws') + '/' + $('task').value + '?' + query;
 
