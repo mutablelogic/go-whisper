@@ -1,8 +1,4 @@
 // Package whisper has the interfaces of go-whisper's engines and tasks.
-// An engine, such as whisper.cpp or a remote service, loads a model as an
-// instance. What an instance can do is the capability interfaces it
-// implements, such as Transcriber, and tasks are written against those, so
-// they run on any engine.
 package whisper
 
 import (

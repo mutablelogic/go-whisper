@@ -15,15 +15,10 @@ import (
 )
 
 // Integration tests that use real models and audio samples
-// These tests will be skipped if models are not available
-//
-// To download models, run:
-//   mkdir -p models && cd models
-//   wget https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin
-//   wget https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
+// The tiny model is downloaded into build/models, when it isn't there
 
 const (
-	modelsDir  = "../../third_party/whisper.cpp/models"
+	modelsDir  = "../../build/models"
 	samplesDir = "../../samples"
 	modelURL   = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/?download=true"
 	modelTiny  = "ggml-tiny.bin" // ~75MB, fastest for testing
