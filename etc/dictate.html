@@ -38,6 +38,10 @@
   <select id="task"><option>transcribe</option><option>translate</option></select>
   <label for="language">Language</label>
   <input id="language" placeholder="auto">
+  <label for="step">Step</label>
+  <input id="step" placeholder="1s" title="How often partial text is returned while you speak, such as 500ms, or 0 for never">
+  <label for="gap">Gap</label>
+  <input id="gap" placeholder="500ms" title="How long a pause is before the text so far is final, such as 300ms">
 </fieldset>
 <button id="start">Start</button><button id="stop" disabled>Stop</button>
 <meter id="level" max="1"></meter>
@@ -107,7 +111,9 @@ async function models() {
 async function start() {
   $('start').disabled = true;
   const query = new URLSearchParams({ model: $('model').value });
-  if ($('language').value.trim()) query.set('language', $('language').value.trim());
+  for (const key of ['language', 'step', 'gap']) {
+    if ($(key).value.trim()) query.set(key, $(key).value.trim());
+  }
   const url = $('server').value.replace(/\/$/, '').replace(/^http/, 'ws') + '/' + $('task').value + '?' + query;
 
   // The microphone, at the browser's own sample rate
