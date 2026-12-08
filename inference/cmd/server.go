@@ -13,8 +13,8 @@ import (
 
 	// Packages
 	server "github.com/mutablelogic/go-server"
-	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	cmd "github.com/mutablelogic/go-server/pkg/cmd"
+	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
 	gowhisper "github.com/mutablelogic/go-whisper"
 	whisper "github.com/mutablelogic/go-whisper/engine/whisper"
@@ -136,6 +136,7 @@ func (flags *Flags) engines(ctx server.Cmd, dir string) ([]gowhisper.Engine, err
 		if err != nil {
 			return nil, err
 		}
+		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", engine.Name(), "vad", flags.WhisperVAD, "window", flags.WhisperWindow.String())
 		result = append(result, engine)
 	}
 	if len(result) == 0 {

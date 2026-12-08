@@ -3,6 +3,7 @@
 package cmd_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -73,6 +74,19 @@ func Test_WithInferenceManager_001(t *testing.T) {
 	}
 }
 
+func Test_WithInferenceManager_005(t *testing.T) {
+	// Each engine which is on is logged
+	assert := assert.New(t)
+	flags := defaults(t)
+	var buf bytes.Buffer
+	ctx := inDir(context.Background(), t.TempDir())
+	ctx.logger = slog.New(slog.NewTextHandler(&buf, nil))
+	assert.NoError(flags.WithInferenceManager(ctx, nil, test.NewTaskManager(t), func(server.Cmd, *inference.Manager) error {
+		return nil
+	}))
+	assert.Contains(buf.String(), "level=INFO msg=engine name=whisper vad=none window=30s")
+}
+
 func Test_WithInferenceManager_002(t *testing.T) {
 	// Flags which aren't valid make no manager
 	assert := assert.New(t)
@@ -120,11 +134,12 @@ func Test_WithInferenceManager_004(t *testing.T) {
 ///////////////////////////////////////////////////////////////////////////////
 // HELPERS
 
-// command is a server.Cmd for the tests, with a context, a logger and a
-// data folder
+// command is a server.Cmd for the tests, with a context, a logger, which
+// discards unless it's set, and a data folder
 type command struct {
 	server.Cmd
 	ctx     context.Context
+	logger  *slog.Logger
 	dataDir func() (string, error)
 }
 
@@ -133,7 +148,12 @@ func (c command) WithContext(ctx context.Context) server.Cmd {
 	c.ctx = ctx
 	return c
 }
-func (c command) Logger() *slog.Logger { return slog.New(slog.DiscardHandler) }
+func (c command) Logger() *slog.Logger {
+	if c.logger == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return c.logger
+}
 func (c command) Tracer() trace.Tracer { return nil }
 func (c command) ClientEndpoint() (string, []client.ClientOpt, error) {
 	return "", []client.ClientOpt{client.OptTimeout(5 * time.Second)}, nil
