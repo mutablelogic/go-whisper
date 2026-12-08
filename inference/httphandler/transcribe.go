@@ -198,8 +198,13 @@ func (t *transcription) run(ctx context.Context, query url.Values, file types.Fi
 		return httpresponse.ErrInternalError.Withf("task %v is %s", task.Id, record.State)
 	}
 
-	// The result
+	// The result's language is the segments', which is the code of the one
+	// given, such as fr for FR or french, or the one detected, such as for
+	// auto, or else the one given, when no segment has a language
 	var text strings.Builder
+	if detected := spoken(segments); detected != "" || strings.EqualFold(language, "auto") {
+		language = detected
+	}
 	t.result = &schema.Transcription{Task: string(t.kind), Language: language, Segments: segments}
 	for _, segment := range segments {
 		text.WriteString(segment.Text)
@@ -207,6 +212,31 @@ func (t *transcription) run(ctx context.Context, query url.Values, file types.Fi
 	}
 	t.result.Text = strings.TrimSpace(text.String())
 	return nil
+}
+
+// spoken returns the language of most of the segments' text, by their
+// duration, as a long recording's windows can be detected as different
+// languages, or the first of those with as much, or an empty string when
+// no segment has a language
+func spoken(segments []*schema.Segment) string {
+	var languages []string
+	durations := make(map[string]schema.Timestamp)
+	for _, segment := range segments {
+		if segment.Language == "" {
+			continue
+		}
+		if _, exists := durations[segment.Language]; !exists {
+			languages = append(languages, segment.Language)
+		}
+		durations[segment.Language] += max(segment.End-segment.Start, 0)
+	}
+	var result string
+	for _, language := range languages {
+		if result == "" || durations[language] > durations[result] {
+			result = language
+		}
+	}
+	return result
 }
 
 // SetReadDeadline sets the request's read deadline

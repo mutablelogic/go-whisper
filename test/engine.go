@@ -174,13 +174,17 @@ func (t *transcriber) Close() error {
 // Transcribe returns a segment for each line read
 func (t *transcriber) Transcribe(ctx context.Context, r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) error {
 	t.engine.request(req)
-	return lines(ctx, r, strings.TrimSpace, fn)
+	language := "en" // as detected
+	if req.Language != nil && *req.Language != "" && !strings.EqualFold(*req.Language, "auto") {
+		language = *req.Language
+	}
+	return lines(ctx, r, language, strings.TrimSpace, fn)
 }
 
 // Translate returns a segment for each line read, in upper case
 func (t *translator) Translate(ctx context.Context, r io.Reader, req schema.TranslateRequest, fn gowhisper.SegmentFn) error {
 	t.engine.request(req)
-	return lines(ctx, r, strings.ToUpper, fn)
+	return lines(ctx, r, "en", strings.ToUpper, fn)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -200,8 +204,8 @@ func (e *Engine) request(req any) {
 }
 
 // lines calls fn with a segment for each line read, one second long, whose
-// text is with a leading space, like whisper.cpp's
-func lines(ctx context.Context, r io.Reader, text func(string) string, fn gowhisper.SegmentFn) error {
+// text is with a leading space, like whisper.cpp's, in a language
+func lines(ctx context.Context, r io.Reader, language string, text func(string) string, fn gowhisper.SegmentFn) error {
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return err
@@ -211,10 +215,11 @@ func lines(ctx context.Context, r io.Reader, text func(string) string, fn gowhis
 			return err
 		}
 		if err := fn(&schema.Segment{
-			Id:    int32(n),
-			Start: schema.Timestamp(time.Duration(n) * time.Second),
-			End:   schema.Timestamp(time.Duration(n+1) * time.Second),
-			Text:  " " + text(strings.TrimSpace(line)),
+			Id:       int32(n),
+			Start:    schema.Timestamp(time.Duration(n) * time.Second),
+			End:      schema.Timestamp(time.Duration(n+1) * time.Second),
+			Text:     " " + text(strings.TrimSpace(line)),
+			Language: language,
 		}); err != nil {
 			return err
 		}

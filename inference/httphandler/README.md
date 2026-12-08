@@ -31,7 +31,9 @@ Transcriptions and translations run as tasks, with a model which can `transcribe
 
 ### POST /transcribe
 
-Transcribe audio, and return the transcription: its `text`, `language`, `duration` in seconds, and `segments`, each with its `start` and `end` in seconds, and `text`.
+Transcribe audio, and return the transcription: its `text`, `language`, `duration` in seconds, and `segments`, each with its `start` and `end` in seconds, `text` and `language`.
+
+- `language` is the code of the one given, or else of the one detected for most of the audio. whisper.cpp detects it for each 30 seconds.
 
 - The audio is the body, with `model` and the other values in the query, or a `multipart/form-data` file, after the values.
 - The values are `model`, and optionally `language`, a two-letter code which is detected when it isn't given, `prompt`, `temperature` and `diarize`.
