@@ -61,10 +61,7 @@ func (flags *Flags) WithTaskManager(ctx server.Cmd, runner *cmd.RunServer, fn fu
 		})
 	}
 
-	// Run the manager, and the function, until the function returns, or the
-	// manager stops with an error, which cancels the function's context. The
-	// manager stops when the command's context is cancelled too, which
-	// cancels the running tasks.
+	// Run the manager, and any function which uses it, until one of them stops.
 	group, errctx := errgroup.WithContext(ctx.Context())
 	runCtx, cancel := context.WithCancel(errctx)
 	group.Go(func() error {
