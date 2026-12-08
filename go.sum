@@ -149,12 +149,12 @@ github.com/muesli/termenv v0.16.0 h1:S5AlUN9dENB57rsbnkPyfdGuWIlkmzJjbFf0Tf5FWUc
 github.com/muesli/termenv v0.16.0/go.mod h1:ZRfOIKPFDYQoDFF4Olj7/QJbW60Ol/kL1pU3VfY/Cnk=
 github.com/mutablelogic/go-client v1.5.1 h1:1jjCaAc7EvT0QCe4HF10LTOhaeC2m67rmZd5k1vDlFc=
 github.com/mutablelogic/go-client v1.5.1/go.mod h1:yH8PMeZHB5wS36b/VsaXTBPeFB+cuzXaDh4tiyENYSM=
-github.com/mutablelogic/go-media v1.11.5 h1:NRAaQhq4i6/DmNErkhkK0ZGha8aFPsWBIJpQ5OaOpnk=
-github.com/mutablelogic/go-media v1.11.5/go.mod h1:OekVyfht4ys1KkodWDxYin9VMyYoLpSoI2g2SRm8xCk=
+github.com/mutablelogic/go-media v1.11.7 h1:zL1H8q4xrDhasfr9lQd60iOG5yJOY0rViEWXtI6K+ng=
+github.com/mutablelogic/go-media v1.11.7/go.mod h1:a0Eu9zL53xQav/AHA188PmwaceSkMBcbm0ZOugVvyFs=
 github.com/mutablelogic/go-metadata v1.1.15 h1:JhcLN2ClNHfsQeF2qOObNqA0/X1X6uPJnr92THi+fbg=
 github.com/mutablelogic/go-metadata v1.1.15/go.mod h1:CKR+WKRK4HqVjT7dzi3hjAX3ooyhFwotvuMGvz8I2ug=
-github.com/mutablelogic/go-pg v1.4.7 h1:+1D5QdG6oJiFCu+gGIIkQxxDHzDBYA9W7BX4gw6oBaE=
-github.com/mutablelogic/go-pg v1.4.7/go.mod h1:ZtVOs5LqGSkLyBigRSgH+fYLVZwwpoPAHhYqEvpi4z4=
+github.com/mutablelogic/go-pg v1.5.1 h1:a7fbAvrm9t7OO6suxKfZ3A8ui3xxMhQTUi8cQzFKthA=
+github.com/mutablelogic/go-pg v1.5.1/go.mod h1:5X2kRfnnvBzwNhZysUr4JTjwV/OwGXNumiRbDEeMzlM=
 github.com/mutablelogic/go-server v1.8.37 h1:qPpsGPadbuljEGzteGVDE5s9yJ2AQs4D48OG4+ZPo58=
 github.com/mutablelogic/go-server v1.8.37/go.mod h1:OqXO5IqZUywWdvMX3StZOKV9//ashQ1RzZRv6htRemQ=
 github.com/mutablelogic/go-tokenizer v0.0.3 h1:6oaa80TaAl+nVpd+M9QhlJPbP7y5/thq4d0dKjreiLs=

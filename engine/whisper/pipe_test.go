@@ -78,6 +78,7 @@ func Test_Pipe_001(t *testing.T) {
 	assert.Greater(last.Sub(start), 10*timeout, "the upload is longer than the server's timeouts")
 	assert.True(first.Before(last), "a segment arrived before the last of the audio was written")
 	assert.Equal(2, strings.Count(words(segments), jfk))
+	assert.Regexp(`^and so .*fellow americans ask not`, words(segments), "the start of the audio is transcribed")
 	assert.Greater(time.Duration(result.Duration), 20*time.Second)
 }
 

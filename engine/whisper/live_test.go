@@ -97,4 +97,5 @@ func Test_Live_001(t *testing.T) {
 	}
 	assert.True(!first.IsZero() && first.Before(last), "a segment arrived before the last of the audio was sent")
 	assert.Equal(2, strings.Count(words(segments), jfk))
+	assert.Regexp(`^and so .*fellow americans ask not`, words(segments), "the start of the audio is transcribed")
 }
