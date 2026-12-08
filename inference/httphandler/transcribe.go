@@ -3,10 +3,12 @@ package httphandler
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	// Packages
 	httprequest "github.com/mutablelogic/go-server/pkg/httprequest"
@@ -28,7 +30,15 @@ type transcription struct {
 	manager *inference.Manager
 	kind    schema.Capability
 	stream  *httpresponse.TextStream // Nil unless the response is a stream
+	rc      *http.ResponseController // Interrupts reading the audio
 	result  *schema.Transcription
+}
+
+// body is the audio, whose reads are interrupted when its task is
+// cancelled, by setting the request's read deadline
+type body struct {
+	io.Reader
+	rc *http.ResponseController
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -67,7 +77,7 @@ func transcriptionHandler(ctx context.Context, manager *inference.Manager, route
 
 			// The audio is the request's body, or the file in its form, with
 			// the request's values in the query, or the form before the file
-			t := &transcription{manager: manager, kind: kind, stream: stream}
+			t := &transcription{manager: manager, kind: kind, stream: stream, rc: http.NewResponseController(w)}
 			files := 0
 			_, err = httprequest.Binary(r, func(_ string, values url.Values, file types.File) error {
 				if files++; files > 1 {
@@ -142,7 +152,7 @@ func (t *transcription) run(ctx context.Context, query url.Values, file types.Fi
 			language = *req.Language
 		}
 		var err error
-		if task, err = t.manager.Transcribe(ctx, file.Body, req, fn); err != nil {
+		if task, err = t.manager.Transcribe(ctx, &body{file.Body, t.rc}, req, fn); err != nil {
 			return err
 		}
 	default:
@@ -152,7 +162,7 @@ func (t *transcription) run(ctx context.Context, query url.Values, file types.Fi
 		}
 		language = "en"
 		var err error
-		if task, err = t.manager.Translate(ctx, file.Body, req, fn); err != nil {
+		if task, err = t.manager.Translate(ctx, &body{file.Body, t.rc}, req, fn); err != nil {
 			return err
 		}
 	}
@@ -190,4 +200,9 @@ func (t *transcription) run(ctx context.Context, query url.Values, file types.Fi
 	}
 	t.result.Text = strings.TrimSpace(text.String())
 	return nil
+}
+
+// SetReadDeadline sets the request's read deadline
+func (b *body) SetReadDeadline(t time.Time) error {
+	return b.rc.SetReadDeadline(t)
 }

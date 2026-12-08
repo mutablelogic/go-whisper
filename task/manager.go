@@ -144,7 +144,14 @@ func (m *Manager) Cancel(ctx context.Context, id uuid.UUID) (_ *schema.Task, err
 
 	if e := m.entry(id); e != nil {
 		e.cancel()
-		return m.Wait(ctx, id)
+		record, err := m.Wait(ctx, id)
+		if err != nil {
+			return nil, err
+		} else if record.State != schema.StateCancelled {
+			// It finished before it saw it was cancelled
+			return nil, httpresponse.ErrConflict.Withf("task %v is %s", id, record.State)
+		}
+		return record, nil
 	}
 	for {
 		record, err := m.store.GetTask(ctx, id)
@@ -161,20 +168,27 @@ func (m *Manager) Cancel(ctx context.Context, id uuid.UUID) (_ *schema.Task, err
 	}
 }
 
-// Delete cancels a task, when it's running here, and deletes its record
+// Delete deletes a task's record, when it's finished, or queued elsewhere,
+// and returns it. It doesn't cancel the task: returns ErrConflict when it's
+// running, or about to run here, so cancel it first.
 func (m *Manager) Delete(ctx context.Context, id uuid.UUID) (_ *schema.Task, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "task.Delete",
 		attribute.String("arg.id", id.String()),
 	)
 	defer func() { endSpan(err) }()
 
-	if e := m.entry(id); e != nil {
-		e.cancel()
-		if _, err := m.Wait(ctx, id); err != nil {
-			return nil, err
-		}
+	// The record is deleted as it was checked, so a conflict is a task which
+	// started since
+	if m.entry(id) != nil {
+		return nil, httpresponse.ErrConflict.Withf("task %v is running: cancel it first", id)
 	}
-	return m.store.DeleteTask(ctx, id)
+	record, err := m.store.GetTask(ctx, id)
+	if err != nil {
+		return nil, err
+	} else if record.State == schema.StateRunning {
+		return nil, httpresponse.ErrConflict.Withf("task %v is running: cancel it first", id)
+	}
+	return m.store.DeleteTask(ctx, id, record.Serial)
 }
 
 ///////////////////////////////////////////////////////////////////////////////

@@ -156,8 +156,8 @@ func (s *Store) UpdateTask(ctx context.Context, t *schema.Task) (*schema.Task, e
 	return s.read(t.Id)
 }
 
-// DeleteTask deletes a task
-func (s *Store) DeleteTask(ctx context.Context, id uuid.UUID) (*schema.Task, error) {
+// DeleteTask deletes a task, when its serial is the stored one
+func (s *Store) DeleteTask(ctx context.Context, id uuid.UUID, serial uint64) (*schema.Task, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -166,6 +166,8 @@ func (s *Store) DeleteTask(ctx context.Context, id uuid.UUID) (*schema.Task, err
 	t, err := s.read(id)
 	if err != nil {
 		return nil, err
+	} else if t.Serial != serial {
+		return nil, httpresponse.ErrConflict.Withf("task %v was updated: serial %d, not %d", id, t.Serial, serial)
 	} else if err := os.Remove(s.path(id)); err != nil {
 		return nil, err
 	}

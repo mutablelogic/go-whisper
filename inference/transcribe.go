@@ -25,8 +25,15 @@ type transcribeTask struct {
 	fn     gowhisper.SegmentFn
 	run    func(context.Context, gowhisper.SegmentFn) error
 	tracer trace.Tracer
-	span   string // The span's name
-	req    any    // The request
+	span   string    // The span's name
+	req    any       // The request
+	r      io.Reader // The audio
+}
+
+// deadlineReader is a reader whose reads can be interrupted, such as a
+// request's body through its ResponseController
+type deadlineReader interface {
+	SetReadDeadline(time.Time) error
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -36,7 +43,9 @@ type transcribeTask struct {
 // r with the request's model, calling fn, when it isn't nil, with each
 // segment, and returns the task. Its progress is the end of the last
 // segment, in milliseconds. The task doesn't close r, so keep it open until
-// the task finishes. Returns ErrNotFound when no engine has the model, and
+// the task finishes. When r has a SetReadDeadline method, as a file does,
+// its read deadline is set to now when the task is cancelled, as a read
+// waiting for audio doesn't see the task's context. Returns ErrNotFound when no engine has the model, and
 // ErrBadRequest when the model doesn't transcribe, or diarize when the
 // request asks it to.
 func (m *Manager) Transcribe(ctx context.Context, r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) (*schema.Task, error) {
@@ -47,7 +56,7 @@ func (m *Manager) Transcribe(ctx context.Context, r io.Reader, req schema.Transc
 	if err := m.can(req.Model, capabilities...); err != nil {
 		return nil, err
 	}
-	return m.tasks.Add(ctx, &transcribeTask{kind: schema.CapabilityTranscribe, fn: fn, tracer: m.tracer, span: "inference.Transcribe", req: req, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
+	return m.tasks.Add(ctx, &transcribeTask{kind: schema.CapabilityTranscribe, fn: fn, tracer: m.tracer, span: "inference.Transcribe", req: req, r: r, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
 		return m.WithModel(ctx, req.Model, func(instance gowhisper.Instance) error {
 			transcriber, ok := instance.(gowhisper.Transcriber)
 			if !ok {
@@ -64,7 +73,7 @@ func (m *Manager) Translate(ctx context.Context, r io.Reader, req schema.Transla
 	if err := m.can(req.Model, schema.CapabilityTranslate); err != nil {
 		return nil, err
 	}
-	return m.tasks.Add(ctx, &transcribeTask{kind: schema.CapabilityTranslate, fn: fn, tracer: m.tracer, span: "inference.Translate", req: req, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
+	return m.tasks.Add(ctx, &transcribeTask{kind: schema.CapabilityTranslate, fn: fn, tracer: m.tracer, span: "inference.Translate", req: req, r: r, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
 		return m.WithModel(ctx, req.Model, func(instance gowhisper.Instance) error {
 			translator, ok := instance.(gowhisper.Translator)
 			if !ok {
@@ -86,12 +95,15 @@ func (t *transcribeTask) Kind() string {
 }
 
 // Run transcribes the audio, until it's done, fn returns an error, or the
-// context is cancelled
+// context is cancelled, which interrupts a read of the audio when it can be
 func (t *transcribeTask) Run(ctx gowhisper.TaskContext) (err error) {
 	spanCtx, endSpan := otel.StartSpan(t.tracer, ctx, t.span,
 		attribute.String("arg.req", types.Stringify(t.req)),
 	)
 	defer func() { endSpan(err) }()
+	if r, ok := t.r.(deadlineReader); ok {
+		defer context.AfterFunc(ctx, func() { _ = r.SetReadDeadline(time.Now()) })()
+	}
 
 	var end schema.Timestamp
 	return t.run(spanCtx, func(segment *schema.Segment) error {

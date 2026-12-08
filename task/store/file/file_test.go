@@ -143,20 +143,24 @@ func Test_File_003(t *testing.T) {
 }
 
 func Test_File_004(t *testing.T) {
-	// A task is deleted, with its file
+	// A task is deleted, with its file, unless it was updated since it was
+	// read
 	assert := assert.New(t)
 	dir := t.TempDir()
 	store, _ := file.New(dir)
 	ctx := context.Background()
 	task, _ := store.CreateTask(ctx, "transcribe", nil)
-	deleted, err := store.DeleteTask(ctx, task.Id)
+	_, err := store.DeleteTask(ctx, task.Id, task.Serial+1)
+	assert.ErrorIs(err, httpresponse.ErrConflict)
+	assert.FileExists(filepath.Join(dir, task.Id.String()+".json"))
+	deleted, err := store.DeleteTask(ctx, task.Id, task.Serial)
 	if assert.NoError(err) {
 		assert.Equal(task.Id, deleted.Id)
 	}
 	assert.NoFileExists(filepath.Join(dir, task.Id.String()+".json"))
 	_, err = store.GetTask(ctx, task.Id)
 	assert.ErrorIs(err, httpresponse.ErrNotFound)
-	_, err = store.DeleteTask(ctx, task.Id)
+	_, err = store.DeleteTask(ctx, task.Id, task.Serial)
 	assert.ErrorIs(err, httpresponse.ErrNotFound)
 
 	// A cancelled context

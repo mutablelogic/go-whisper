@@ -195,6 +195,33 @@ func Test_Transcribe_007(t *testing.T) {
 	}
 }
 
+func Test_Transcribe_008(t *testing.T) {
+	// Cancelling the task of an upload which stalls interrupts it, so the
+	// task is cancelled, and the request ends
+	assert := assert.New(t)
+	server := newServer(t)
+	r, w := io.Pipe()
+	defer w.Close()
+	go w.Write([]byte("hello\n")) // The start of the audio, then nothing more
+	req, err := http.NewRequest(http.MethodPost, server.URL+"/api/transcribe?model=one", r)
+	require.NoError(t, err)
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	task := taskEvent(t, resp.Body)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	record, err := server.manager.Tasks().Cancel(ctx, task.Id)
+	if assert.NoError(err) {
+		assert.Equal(schema.StateCancelled, record.State)
+	}
+	rest, err := io.ReadAll(resp.Body)
+	assert.NoError(err)
+	assert.Contains(string(rest), "event: "+schema.EventError)
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // HELPERS
 
