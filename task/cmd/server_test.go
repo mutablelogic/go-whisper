@@ -13,6 +13,7 @@ import (
 
 	// Packages
 	kong "github.com/alecthomas/kong"
+	client "github.com/mutablelogic/go-client"
 	server "github.com/mutablelogic/go-server"
 	servercmd "github.com/mutablelogic/go-server/pkg/cmd"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
@@ -190,8 +191,10 @@ func Test_WithTaskManager_003(t *testing.T) {
 // command is a server.Cmd for the tests, with a context and a data folder
 type command struct {
 	server.Cmd
-	ctx     context.Context
-	dataDir func() (string, error)
+	ctx      context.Context
+	dataDir  func() (string, error)
+	endpoint string // The client's endpoint
+	debug    bool
 }
 
 func (c command) Context() context.Context { return c.ctx }
@@ -201,6 +204,11 @@ func (c command) WithContext(ctx context.Context) server.Cmd {
 }
 func (c command) Logger() *slog.Logger { return slog.New(slog.DiscardHandler) }
 func (c command) Tracer() trace.Tracer { return nil }
+func (c command) ClientEndpoint() (string, []client.ClientOpt, error) {
+	return c.endpoint, []client.ClientOpt{client.OptTimeout(5 * time.Second)}, nil
+}
+func (c command) IsTerm() int   { return 0 }
+func (c command) IsDebug() bool { return c.debug }
 func (c command) DataDir() (string, error) {
 	if c.dataDir == nil {
 		return "", os.ErrNotExist

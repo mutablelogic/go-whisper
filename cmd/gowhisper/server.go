@@ -20,6 +20,7 @@ import (
 type CLI struct {
 	Server    ServerCommands              `embed:""`
 	Inference inferencecmd.ClientCommands `embed:""`
+	Task      taskcmd.ClientCommands      `embed:""`
 }
 
 type ServerCommands struct {

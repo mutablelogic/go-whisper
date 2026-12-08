@@ -24,9 +24,7 @@ type ModelCommands struct {
 }
 
 type ModelListCmd struct {
-	Offset  uint64  `name:"offset" help:"Models to skip."`
-	Limit   *uint64 `name:"limit" help:"Most models to return."`
-	OwnedBy string  `name:"owned-by" help:"Only the models of this engine, such as whisper."`
+	schema.ModelListRequest
 }
 
 type ModelGetCmd struct {
@@ -55,7 +53,7 @@ type modelRow struct {
 func (cmd *ModelListCmd) Run(ctx server.Cmd) error {
 	width, debug := ctx.IsTerm(), ctx.IsDebug()
 	return WithClient(ctx, "inference.ModelListCmd", func(ctx context.Context, client *httpclient.Client) error {
-		models, err := client.ListModels(ctx, schema.ModelListRequest{Offset: cmd.Offset, Limit: cmd.Limit, OwnedBy: cmd.OwnedBy})
+		models, err := client.ListModels(ctx, cmd.ModelListRequest)
 		if err != nil {
 			return err
 		} else if debug {

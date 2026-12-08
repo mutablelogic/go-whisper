@@ -81,6 +81,10 @@ The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make 
 | `model-delete <id>` | Delete a model |
 | `transcribe <model> <file>` | Transcribe audio, a segment a line; `-` reads standard input (`--language`, `--prompt`, `--temperature`, `--diarize`) |
 | `translate <model> <file>` | Translate audio into English |
+| `tasks` | List tasks (`--state`, `--kind`, `--offset`, `--limit`) |
+| `task <id>` | Get a task |
+| `task-cancel <id>` | Cancel a queued or running task |
+| `task-delete <id>` | Delete a finished task's record |
 
 With `--debug`, `transcribe` and `translate` print the whole result as JSON.
 

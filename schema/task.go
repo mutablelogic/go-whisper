@@ -42,10 +42,10 @@ type Task struct {
 // TaskListRequest is a request to list tasks, in the order they were
 // queued, which returns the tasks which match every filter given
 type TaskListRequest struct {
-	Offset uint64  `json:"offset,omitempty"`
-	Limit  *uint64 `json:"limit,omitempty"`
-	State  State   `json:"state,omitempty"`
-	Kind   string  `json:"kind,omitempty"`
+	Offset uint64  `json:"offset,omitempty" help:"Tasks to skip"`
+	Limit  *uint64 `json:"limit,omitempty" help:"Most tasks to return"`
+	State  State   `json:"state,omitempty" enum:",queued,running,done,error,cancelled" default:"" help:"Only the tasks in this state: queued, running, done, error or cancelled"`
+	Kind   string  `json:"kind,omitempty" help:"Only the tasks of this kind, such as transcribe"`
 }
 
 // TaskList is a page of tasks, and how many match the request's filters
