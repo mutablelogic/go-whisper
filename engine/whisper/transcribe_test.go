@@ -96,17 +96,18 @@ func Test_Transcribe_004(t *testing.T) {
 	cancel()
 	assert.ErrorIs(model.Transcribe(ctx, open(t, sampleEN), schema.TranscribeRequest{}, nil), context.Canceled)
 
-	// Cancelled while running: it stops in less than half the time of a
-	// whole run
+	// Cancelled while running: a window can't be stopped part way, so
+	// time one window (the 20s clip), then cancel the whole sample (four
+	// windows) early: it stops within two windows
 	start := time.Now()
 	assert.NoError(model.Transcribe(context.Background(), frenchClip(t), schema.TranscribeRequest{}, nil))
-	whole := time.Since(start)
-	ctx, cancel = context.WithTimeout(context.Background(), whole/10)
+	window := time.Since(start)
+	ctx, cancel = context.WithTimeout(context.Background(), window/10)
 	defer cancel()
 	start = time.Now()
-	assert.ErrorIs(model.Transcribe(ctx, frenchClip(t), schema.TranscribeRequest{}, nil), context.DeadlineExceeded)
-	t.Log("whole run", whole, "cancelled after", time.Since(start))
-	assert.Less(time.Since(start), whole/2)
+	assert.ErrorIs(model.Transcribe(ctx, open(t, sampleFR), schema.TranscribeRequest{}, nil), context.DeadlineExceeded)
+	t.Log("one window", window, "cancelled after", time.Since(start))
+	assert.Less(time.Since(start), 2*window)
 
 	// fn's error is returned as it is, and stops the transcription
 	for _, stop := range []error{errors.New("stop"), io.EOF} {
