@@ -31,7 +31,7 @@ func applyOpts(opt ...Opt) (*opts, error) {
 	names := make(map[string]bool, len(o.engines))
 	for _, engine := range o.engines {
 		if names[engine.Name()] {
-			return nil, httpresponse.ErrBadRequest.Withf("engine %q is there twice", engine.Name())
+			return nil, httpresponse.ErrBadRequest.Withf("engine %q duplicated", engine.Name())
 		}
 		names[engine.Name()] = true
 	}
@@ -41,9 +41,7 @@ func applyOpts(opt ...Opt) (*opts, error) {
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
-// WithEngine appends engines, in the order a model is looked for in them:
-// a model is run with the first engine which has it. Each engine's name is
-// different.
+// WithEngine appends inference engines
 func WithEngine(engines ...gowhisper.Engine) Opt {
 	return func(o *opts) error {
 		for _, engine := range engines {
@@ -56,8 +54,7 @@ func WithEngine(engines ...gowhisper.Engine) Opt {
 	}
 }
 
-// WithTracer sets the tracer of the manager's methods and tasks. Without it,
-// or when it's nil, they aren't traced.
+// WithTracer sets the OTEL tracer, or nil
 func WithTracer(tracer trace.Tracer) Opt {
 	return func(o *opts) error {
 		o.tracer = tracer
