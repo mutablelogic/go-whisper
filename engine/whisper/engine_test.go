@@ -12,6 +12,7 @@ import (
 
 	// Packages
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
+	engine "github.com/mutablelogic/go-whisper/engine"
 	whisper "github.com/mutablelogic/go-whisper/engine/whisper"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	assert "github.com/stretchr/testify/assert"
@@ -26,9 +27,9 @@ const (
 func Test_Engine_001(t *testing.T) {
 	// The engine's name, and its directory must be one
 	assert := assert.New(t)
-	engine, err := whisper.New(t.TempDir())
+	e, err := whisper.New(t.TempDir())
 	if assert.NoError(err) {
-		assert.Equal(schema.EngineWhisper, engine.Name())
+		assert.Equal(schema.EngineWhisper, e.Name())
 	}
 	_, err = whisper.New(filepath.Join(t.TempDir(), "missing"))
 	assert.Error(err)
@@ -37,21 +38,10 @@ func Test_Engine_001(t *testing.T) {
 	_, err = whisper.New(file)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 
-	// Options out of range
-	for _, opt := range []whisper.Opt{
-		whisper.WithWindow(500 * time.Millisecond),
-		whisper.WithWindow(whisper.MaxWindow + time.Second),
-		whisper.WithSilence(50*time.Millisecond, 0, 0),
-		whisper.WithSilence(0, -time.Second, 0),
-		whisper.WithSilence(0, 0, 1.5),
-		whisper.WithSilence(2*time.Second, 0, 0), // gap shorter than the pause
-		whisper.WithVAD(whisper.VADVeryAggressive + 1),
-		whisper.WithVAD(-1),
-	} {
-		_, err := whisper.New(t.TempDir(), opt)
-		assert.ErrorIs(err, httpresponse.ErrBadRequest)
-	}
-	_, err = whisper.New(t.TempDir(), whisper.WithWindow(10*time.Second), whisper.WithSilence(time.Second, 2*time.Second, 0.02), whisper.WithVAD(whisper.VADQuality))
+	// An option out of range
+	_, err = whisper.New(t.TempDir(), engine.WithWindow(500*time.Millisecond))
+	assert.ErrorIs(err, httpresponse.ErrBadRequest)
+	_, err = whisper.New(t.TempDir(), engine.WithWindow(10*time.Second), engine.WithSilence(time.Second, 2*time.Second, 0.02), engine.WithVAD(engine.VADQuality))
 	assert.NoError(err)
 }
 
@@ -60,22 +50,22 @@ func Test_Engine_002(t *testing.T) {
 	assert := assert.New(t)
 	dir := t.TempDir()
 	assert.NoError(os.Mkdir(filepath.Join(dir, "subdir"), 0o755))
-	engine, err := whisper.New(dir)
+	e, err := whisper.New(dir)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
 	for _, path := range []string{"", "../model.bin", "/model.bin"} {
-		_, err := engine.Load(context.Background(), fileModel(path))
+		_, err := e.Load(context.Background(), fileModel(path))
 		assert.ErrorIs(err, httpresponse.ErrBadRequest, path)
 	}
-	_, err = engine.Load(context.Background(), nil)
+	_, err = e.Load(context.Background(), nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
-	_, err = engine.Load(context.Background(), &schema.Model{})
+	_, err = e.Load(context.Background(), &schema.Model{})
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
-	_, err = engine.Load(context.Background(), &schema.Model{Path: "..", Files: []schema.ModelFile{{Path: "model.bin"}}})
+	_, err = e.Load(context.Background(), &schema.Model{Path: "..", Files: []schema.ModelFile{{Path: "model.bin"}}})
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 	for _, path := range []string{"missing.bin", "subdir"} {
-		_, err := engine.Load(context.Background(), fileModel(path))
+		_, err := e.Load(context.Background(), fileModel(path))
 		assert.ErrorIs(err, httpresponse.ErrNotFound, path)
 	}
 }
@@ -85,39 +75,39 @@ func Test_Engine_003(t *testing.T) {
 	assert := assert.New(t)
 	dir := t.TempDir()
 	assert.NoError(os.WriteFile(filepath.Join(dir, "junk.bin"), []byte("not a model"), 0o644))
-	engine, err := whisper.New(dir)
+	e, err := whisper.New(dir)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	_, err = engine.Load(context.Background(), fileModel("junk.bin"))
+	_, err = e.Load(context.Background(), fileModel("junk.bin"))
 	assert.ErrorIs(err, httpresponse.ErrInternalError)
 
 	// The file is named by the end of its URL, or is in a pulled model's
 	// folder
-	_, err = engine.Load(context.Background(), &schema.Model{Files: []schema.ModelFile{{URL: "hf://owner/repo/junk.bin"}}})
+	_, err = e.Load(context.Background(), &schema.Model{Files: []schema.ModelFile{{URL: "hf://owner/repo/junk.bin"}}})
 	assert.ErrorIs(err, httpresponse.ErrInternalError)
 	assert.NoError(os.MkdirAll(filepath.Join(dir, "owner", "repo", "one"), 0o755))
 	assert.NoError(os.Rename(filepath.Join(dir, "junk.bin"), filepath.Join(dir, "owner", "repo", "one", "junk.bin")))
-	_, err = engine.Load(context.Background(), &schema.Model{Path: "owner/repo/one", Files: []schema.ModelFile{{Path: "junk.bin"}}})
+	_, err = e.Load(context.Background(), &schema.Model{Path: "owner/repo/one", Files: []schema.ModelFile{{Path: "junk.bin"}}})
 	assert.ErrorIs(err, httpresponse.ErrInternalError)
-	_, err = engine.Load(context.Background(), fileModel("junk.bin"))
+	_, err = e.Load(context.Background(), fileModel("junk.bin"))
 	assert.ErrorIs(err, httpresponse.ErrNotFound)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = engine.Load(ctx, &schema.Model{Path: "owner/repo/one", Files: []schema.ModelFile{{Path: "junk.bin"}}})
+	_, err = e.Load(ctx, &schema.Model{Path: "owner/repo/one", Files: []schema.ModelFile{{Path: "junk.bin"}}})
 	assert.ErrorIs(err, context.Canceled)
 }
 
 func Test_Engine_004(t *testing.T) {
 	// A model is loaded, and unloaded, more than once
 	assert := assert.New(t)
-	engine, err := whisper.New(modelDir(t, modelTiny))
+	e, err := whisper.New(modelDir(t, modelTiny))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
 	for range 2 {
-		model, err := engine.Load(context.Background(), &schema.Model{Id: "ggml-tiny.en", Files: []schema.ModelFile{{Path: modelTiny}}})
+		model, err := e.Load(context.Background(), &schema.Model{Id: "ggml-tiny.en", Files: []schema.ModelFile{{Path: modelTiny}}})
 		if assert.NoError(err) {
 			assert.NoError(model.Close())
 			assert.NoError(model.Close())

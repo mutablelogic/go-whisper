@@ -10,14 +10,14 @@ and they can be linked from your Go project (run `make libs` in the repository)
 
 Some details, like how models are loaded, cached and unloaded are handled by the manager and engines.
 
-* `engine/whisper` runs whisper.cpp's models, from the files in a directory. It uses cgo: see the [Build Guide](build.md).
+* `engine/whisper` runs whisper.cpp's models, and `engine/parakeet` Parakeet's, from the files in a directory. They use cgo: see the [Build Guide](build.md). `engine` has their options.
 * `task` runs tasks, and `task/store/file` keeps their records.
 * `inference` runs transcribe and translate tasks. Each task reads audio from an `io.Reader`, in any format FFmpeg decodes.
 * `schema` has the requests, segments and results.
 
 ## Example
 
-This transcribes `samples/jfk.wav` with the tiny English model, `ggml-tiny.en`. Its file, `ggml-tiny.en.bin`, must be in `build/models`: the URL of each model is in the engine's catalog (`engine.Catalog(ctx)`).
+This transcribes `samples/jfk.wav` with the tiny English model, `ggml-tiny.en`. Its file, `ggml-tiny.en.bin`, must be in `build/models`: the URL of each model is in the engine's catalog (`e.Catalog(ctx)`).
 
 ```go
 package main
@@ -30,6 +30,7 @@ import (
  "time"
 
  // Packages
+ engine "github.com/mutablelogic/go-whisper/engine"
  whisper "github.com/mutablelogic/go-whisper/engine/whisper"
  inference "github.com/mutablelogic/go-whisper/inference"
  schema "github.com/mutablelogic/go-whisper/schema"
@@ -39,7 +40,7 @@ import (
 
 func main() {
  // An engine which runs whisper.cpp's models, from the files in a directory
- engine, err := whisper.New("build/models", whisper.WithVAD(whisper.VADAggressive))
+ e, err := whisper.New("build/models", engine.WithVAD(engine.VADAggressive))
  if err != nil {
   log.Fatal(err)
  }
@@ -61,7 +62,7 @@ func main() {
  go tasks.Run(ctx, nil)
 
  // An inference manager, which runs tasks on engines
- manager, err := inference.New("build/models", tasks, inference.WithEngine(engine))
+ manager, err := inference.New("build/models", tasks, inference.WithEngine(e))
  if err != nil {
   log.Fatal(err)
  }
@@ -106,8 +107,8 @@ done
 * **Cache:** `manager.PullModel(ctx, id, keepAlive, fn)` pulls a model from its engine's catalog into the cache directory, in `owner/repo/id` with a `manifest.json`, and loads it when `keepAlive` is more than zero. Run `manager.Run(ctx, logger)` in a goroutine to unload it once that long has passed since it was pulled or last used. `GetModel`, `ListModels` and `DeleteModel` return the catalog's models merged with the cache's, and whether each is loaded. Give the engine the cache directory, so it loads models from there. `inference.WithClientOpts` sets the client which pulls them, such as a token for gated repositories.
 * **Translating:** `manager.Translate` translates into English, with a multilingual model such as `ggml-tiny`. `.en` models don't translate.
 * **Diarizing:** set `req.Diarize` with a model which diarizes, such as `ggml-small.en-tdrz`. Segments then mark speaker turns.
-* **Segmenting:** the engine cuts audio at pauses into windows of up to 5 minutes, and skips silence. `whisper.WithWindow`, `whisper.WithSilence` and `whisper.WithVAD` change how.
+* **Segmenting:** the engine cuts audio at pauses into windows of up to 5 minutes, and skips silence. `engine.WithWindow`, `engine.WithSilence` and `engine.WithVAD` change how.
 * **Tasks:** a task starts as soon as it's added. It has its request, state, progress (the end of the last segment, in milliseconds) and any error, but not its output: segments go to the function you pass. `tasks.Get`, `List`, `Wait`, `Cancel` and `Delete` use its id. `Delete` deletes a finished task's record, and doesn't cancel it: a running task is a conflict. The task reads the reader, but doesn't close it, so keep it open until the task finishes. When the reader has a `SetReadDeadline` method, as a file does, cancelling the task sets it to now, so a read which waits for audio returns.
 * **Restarts:** tasks queued or running when the task manager stopped are marked as failed, "interrupted", when it starts again.
 * **Retention:** with `task.WithRetention(d)`, `tasks.Run` deletes the records of tasks which finished (done, failed or cancelled) more than `d` ago. Without it they're kept.
-* **Tracing:** `whisper.WithTracer` and `inference.WithTracer` add OpenTelemetry spans.
+* **Tracing:** `engine.WithTracer` and `inference.WithTracer` add OpenTelemetry spans.

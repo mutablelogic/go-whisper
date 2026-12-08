@@ -20,6 +20,7 @@ import (
 	wav "github.com/go-audio/wav"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	gowhisper "github.com/mutablelogic/go-whisper"
+	engine "github.com/mutablelogic/go-whisper/engine"
 	whisper "github.com/mutablelogic/go-whisper/engine/whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
 	schema "github.com/mutablelogic/go-whisper/schema"
@@ -192,7 +193,7 @@ func Test_Transcribe_007(t *testing.T) {
 	// Runs are on the window of audio at most, and the prompt is for the
 	// first run only: the text so far is the context for the next
 	assert := assert.New(t)
-	model := load(t, modelTiny, whisper.WithWindow(10*time.Second)).(gowhisper.Transcriber)
+	model := load(t, modelTiny, engine.WithWindow(10*time.Second)).(gowhisper.Transcriber)
 	var prompts []string
 	whisper.OnRun(t, func(prompt string, audio time.Duration) {
 		prompts = append(prompts, prompt)
@@ -212,18 +213,18 @@ func Test_Transcribe_008(t *testing.T) {
 	// transcribed, and voice activity detection
 	assert := assert.New(t)
 	for _, test := range []struct {
-		opt     []whisper.Opt
+		opt     []engine.Opt
 		parts   []any
 		runs    int
 		atLeast bool // At least runs, rather than exactly
 		window  time.Duration
 	}{
 		{nil, []any{sampleEN, 3 * time.Second, sampleEN}, 2, false, 12 * time.Second},
-		{[]whisper.Opt{whisper.WithSilence(0, 5*time.Second, 0)}, []any{sampleEN, 3 * time.Second, sampleEN}, 1, false, 30 * time.Second},
-		{[]whisper.Opt{whisper.WithWindow(10 * time.Second)}, []any{clip{sampleFR, 20 * time.Second}}, 2, true, 10 * time.Second},
+		{[]engine.Opt{engine.WithSilence(0, 5*time.Second, 0)}, []any{sampleEN, 3 * time.Second, sampleEN}, 1, false, 30 * time.Second},
+		{[]engine.Opt{engine.WithWindow(10 * time.Second)}, []any{clip{sampleFR, 20 * time.Second}}, 2, true, 10 * time.Second},
 		// Hum is only silence with voice activity detection
 		{nil, []any{sampleEN, hum(3 * time.Second), sampleEN}, 1, false, 30 * time.Second},
-		{[]whisper.Opt{whisper.WithVAD(whisper.VADVeryAggressive)}, []any{sampleEN, hum(3 * time.Second), sampleEN}, 2, false, 12 * time.Second},
+		{[]engine.Opt{engine.WithVAD(engine.VADVeryAggressive)}, []any{sampleEN, hum(3 * time.Second), sampleEN}, 2, false, 12 * time.Second},
 	} {
 		model := load(t, modelTiny, test.opt...).(gowhisper.Transcriber)
 		var runs []time.Duration
@@ -244,11 +245,11 @@ func Test_Transcribe_008(t *testing.T) {
 func Test_Transcribe_009(t *testing.T) {
 	// A transcribe task runs with the model the request names
 	assert := assert.New(t)
-	engine, err := whisper.New(modelDir(t, modelTiny))
+	e, err := whisper.New(modelDir(t, modelTiny))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(engine))
+	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(e))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -280,13 +281,13 @@ func Test_Transcribe_009(t *testing.T) {
 // PRIVATE METHODS
 
 // load returns a model, downloaded when it isn't there, unloaded after the test
-func load(t *testing.T, name string, opt ...whisper.Opt) gowhisper.Instance {
+func load(t *testing.T, name string, opt ...engine.Opt) gowhisper.Instance {
 	t.Helper()
-	engine, err := whisper.New(modelDir(t, name), opt...)
+	e, err := whisper.New(modelDir(t, name), opt...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := engine.Load(context.Background(), fileModel(name))
+	model, err := e.Load(context.Background(), fileModel(name))
 	if err != nil {
 		t.Fatal(err)
 	}

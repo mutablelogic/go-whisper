@@ -33,18 +33,18 @@ const (
 )
 
 func Test_Flags_001(t *testing.T) {
-	// Whisper is on, without voice activity detection, and with whisper.cpp's
-	// window, unless they're set
+	// Whisper and Parakeet are on, without voice activity detection, and with
+	// the default window, unless they're set
 	assert := assert.New(t)
 	flags, err := parse(t)
 	if assert.NoError(err) {
-		assert.Equal(cmd.Flags{Whisper: true, WhisperVAD: "none", WhisperWindow: 5 * time.Minute}, flags)
+		assert.Equal(cmd.Flags{Whisper: true, Parakeet: true, VAD: "none", Window: 5 * time.Minute}, flags)
 	}
-	flags, err = parse(t, "--no-whisper", "--whisper-vad", "aggressive", "--whisper-window", "10s")
+	flags, err = parse(t, "--no-whisper", "--no-parakeet", "--vad", "aggressive", "--window", "10s")
 	if assert.NoError(err) {
-		assert.Equal(cmd.Flags{Whisper: false, WhisperVAD: "aggressive", WhisperWindow: 10 * time.Second}, flags)
+		assert.Equal(cmd.Flags{Whisper: false, Parakeet: false, VAD: "aggressive", Window: 10 * time.Second}, flags)
 	}
-	_, err = parse(t, "--whisper-vad", "loud")
+	_, err = parse(t, "--vad", "loud")
 	assert.Error(err)
 }
 
@@ -64,6 +64,9 @@ func Test_WithInferenceManager_001(t *testing.T) {
 		assert.Eventually(m.Running, testTimeout, testTick)
 		if model, err := m.GetModel(ctx.Context(), "ggml-tiny.en"); assert.NoError(err) {
 			assert.Equal(schema.EngineWhisper, model.OwnedBy)
+		}
+		if model, err := m.GetModel(ctx.Context(), "ggml-parakeet-tdt-0.6b-v3-q4_0"); assert.NoError(err) {
+			assert.Equal(schema.EngineParakeet, model.OwnedBy)
 		}
 		return errFn
 	})
@@ -85,15 +88,16 @@ func Test_WithInferenceManager_005(t *testing.T) {
 		return nil
 	}))
 	assert.Contains(buf.String(), "level=INFO msg=engine name=whisper vad=none window=5m0s")
+	assert.Contains(buf.String(), "level=INFO msg=engine name=parakeet vad=none window=5m0s")
 }
 
 func Test_WithInferenceManager_002(t *testing.T) {
 	// Flags which aren't valid make no manager
 	assert := assert.New(t)
 	for _, flags := range []cmd.Flags{
-		{Whisper: false},
-		{Whisper: true, WhisperVAD: "loud", WhisperWindow: 5 * time.Minute},
-		{Whisper: true, WhisperVAD: "none", WhisperWindow: time.Hour},
+		{Whisper: false, Parakeet: false, VAD: "none", Window: 5 * time.Minute},
+		{Whisper: true, VAD: "loud", Window: 5 * time.Minute},
+		{Whisper: true, VAD: "none", Window: time.Hour},
 	} {
 		err := flags.WithInferenceManager(inDir(context.Background(), t.TempDir()), nil, test.NewTaskManager(t), func(server.Cmd, *inference.Manager) error {
 			t.Error("the function isn't called")

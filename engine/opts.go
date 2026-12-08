@@ -1,4 +1,6 @@
-package whisper
+// Package engine has what go-whisper's engines share: their options, and
+// how audio is decoded and cut at pauses into windows for a model to run on
+package engine
 
 import (
 	"time"
@@ -12,15 +14,16 @@ import (
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// Opt is an option for the engine
-type Opt func(*opts) error
+// Opt is an option for an engine
+type Opt func(*Opts) error
 
 // VAD is how aggressively voice activity detection decides audio isn't
 // speech
 type VAD int
 
-// opts are how audio is segmented before the model runs on it
-type opts struct {
+// Opts are how audio is cut into windows before a model runs on it, and
+// how an engine is traced
+type Opts struct {
 	window    time.Duration // The longest audio the model runs on at once
 	pause     time.Duration // The shortest pause audio is cut at
 	gap       time.Duration // The shortest silence which isn't transcribed
@@ -33,7 +36,7 @@ type opts struct {
 // GLOBALS
 
 const (
-	// The longest audio the model runs on at once, by default and at most.
+	// The longest audio a model runs on at once, by default and at most.
 	// whisper.cpp decodes it 30 seconds at a time, returning segments as it
 	// goes, so a window's length doesn't delay them.
 	DefaultWindow = 5 * time.Minute
@@ -61,8 +64,10 @@ const (
 ///////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
 
-func applyOpts(opt ...Opt) (*opts, error) {
-	o := &opts{
+// Apply returns the options, with their defaults, or an error when an
+// option isn't valid
+func Apply(opt ...Opt) (*Opts, error) {
+	o := &Opts{
 		window: DefaultWindow,
 		pause:  DefaultPause,
 		gap:    DefaultGap,
@@ -81,11 +86,11 @@ func applyOpts(opt ...Opt) (*opts, error) {
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
-// WithWindow sets the longest audio the model runs on at once, which is cut
+// WithWindow sets the longest audio a model runs on at once, which is cut
 // at a pause. It's between one second and MaxWindow, and DefaultWindow by
 // default.
 func WithWindow(d time.Duration) Opt {
-	return func(o *opts) error {
+	return func(o *Opts) error {
 		if d < time.Second || d > MaxWindow {
 			return httpresponse.ErrBadRequest.Withf("window must be between 1s and %v, got %v", MaxWindow, d)
 		}
@@ -100,7 +105,7 @@ func WithWindow(d time.Duration) Opt {
 // of them is its default; for threshold that's DefaultThreshold, or none with
 // voice activity detection.
 func WithSilence(pause, gap time.Duration, threshold float64) Opt {
-	return func(o *opts) error {
+	return func(o *Opts) error {
 		if pause != 0 && pause < minPause {
 			return httpresponse.ErrBadRequest.Withf("pause must be at least %v, got %v", minPause, pause)
 		}
@@ -123,11 +128,11 @@ func WithSilence(pause, gap time.Duration, threshold float64) Opt {
 	}
 }
 
-// WithTracer sets the tracer of the engine's and its models' methods, with a
+// WithTracer sets the tracer of an engine's and its models' methods, with a
 // span for each window of audio the model runs on. Without it, or when it's
 // nil, they aren't traced.
 func WithTracer(tracer trace.Tracer) Opt {
-	return func(o *opts) error {
+	return func(o *Opts) error {
 		o.tracer = tracer
 		return nil
 	}
@@ -138,7 +143,7 @@ func WithTracer(tracer trace.Tracer) Opt {
 // noisy audio, and a gap of noise isn't transcribed. A threshold set with
 // WithSilence still makes quiet audio silence. The default is VADNone.
 func WithVAD(v VAD) Opt {
-	return func(o *opts) error {
+	return func(o *Opts) error {
 		if v < VADNone || v > VADVeryAggressive {
 			return httpresponse.ErrBadRequest.Withf("invalid voice activity detection %d", v)
 		}
@@ -150,8 +155,13 @@ func WithVAD(v VAD) Opt {
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
+// Tracer returns the tracer, or nil
+func (o *Opts) Tracer() trace.Tracer {
+	return o.tracer
+}
+
 // segmenterOpts returns the segmenter's options
-func (o *opts) segmenterOpts() []segmenter.Opt {
+func (o *Opts) segmenterOpts() []segmenter.Opt {
 	// The segmenter's default threshold is DefaultThreshold, or none with
 	// voice activity detection
 	mode := segmenter.ModeSilence

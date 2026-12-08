@@ -15,6 +15,8 @@ import (
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
 	gowhisper "github.com/mutablelogic/go-whisper"
+	engine "github.com/mutablelogic/go-whisper/engine"
+	parakeet "github.com/mutablelogic/go-whisper/engine/parakeet"
 	whisper "github.com/mutablelogic/go-whisper/engine/whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
 	httphandler "github.com/mutablelogic/go-whisper/inference/httphandler"
@@ -27,9 +29,10 @@ import (
 
 // Flags are which engines load models, and how they do it
 type Flags struct {
-	Whisper       bool          `name:"whisper" default:"true" negatable:"" help:"Load whisper.cpp's speech to text models"`
-	WhisperVAD    string        `name:"whisper-vad" enum:"none, quality, low-bitrate, aggressive, very-aggressive" default:"none" help:"How readily voice activity detection decides audio isn't speech: ${enum}"`
-	WhisperWindow time.Duration `name:"whisper-window" default:"5m" help:"The longest audio whisper.cpp runs on at once, cut at a pause, between 1s and 30m"`
+	Whisper  bool          `name:"whisper" default:"true" negatable:"" help:"Load whisper.cpp's speech to text models"`
+	Parakeet bool          `name:"parakeet" default:"true" negatable:"" help:"Load Parakeet's speech to text models"`
+	VAD      string        `name:"vad" enum:"none, quality, low-bitrate, aggressive, very-aggressive" default:"none" help:"How readily voice activity detection decides audio isn't speech: ${enum}"`
+	Window   time.Duration `name:"window" default:"5m" help:"The longest audio a model runs on at once, cut at a pause, between 1s and 30m"`
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -40,12 +43,12 @@ type Flags struct {
 const modelsDir = "models"
 
 // vads are the voice activity detection flag's values
-var vads = map[string]whisper.VAD{
-	"none":            whisper.VADNone,
-	"quality":         whisper.VADQuality,
-	"low-bitrate":     whisper.VADLowBitrate,
-	"aggressive":      whisper.VADAggressive,
-	"very-aggressive": whisper.VADVeryAggressive,
+var vads = map[string]engine.VAD{
+	"none":            engine.VADNone,
+	"quality":         engine.VADQuality,
+	"low-bitrate":     engine.VADLowBitrate,
+	"aggressive":      engine.VADAggressive,
+	"very-aggressive": engine.VADVeryAggressive,
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -121,21 +124,30 @@ func (flags *Flags) WithInferenceManager(ctx server.Cmd, runner *cmd.RunServer, 
 // folder. Returns an error when none is.
 func (flags *Flags) engines(ctx server.Cmd, dir string) ([]gowhisper.Engine, error) {
 	var result []gowhisper.Engine
+	vad, ok := vads[flags.VAD]
+	if !ok {
+		return nil, httpresponse.ErrBadRequest.Withf("invalid voice activity detection %q", flags.VAD)
+	}
+	opts := []engine.Opt{
+		engine.WithTracer(ctx.Tracer()),
+		engine.WithVAD(vad),
+		engine.WithWindow(flags.Window),
+	}
 	if flags.Whisper {
-		vad, ok := vads[flags.WhisperVAD]
-		if !ok {
-			return nil, httpresponse.ErrBadRequest.Withf("invalid voice activity detection %q", flags.WhisperVAD)
-		}
-		engine, err := whisper.New(dir,
-			whisper.WithTracer(ctx.Tracer()),
-			whisper.WithVAD(vad),
-			whisper.WithWindow(flags.WhisperWindow),
-		)
+		e, err := whisper.New(dir, opts...)
 		if err != nil {
 			return nil, err
 		}
-		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", engine.Name(), "vad", flags.WhisperVAD, "window", flags.WhisperWindow.String())
-		result = append(result, engine)
+		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", e.Name(), "vad", flags.VAD, "window", flags.Window.String())
+		result = append(result, e)
+	}
+	if flags.Parakeet {
+		e, err := parakeet.New(dir, opts...)
+		if err != nil {
+			return nil, err
+		}
+		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", e.Name(), "vad", flags.VAD, "window", flags.Window.String())
+		result = append(result, e)
 	}
 	if len(result) == 0 {
 		return nil, httpresponse.ErrBadRequest.With("no engines are on")

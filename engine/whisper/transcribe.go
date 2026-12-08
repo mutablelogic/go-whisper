@@ -9,7 +9,6 @@ import (
 
 	// Packages
 	otel "github.com/mutablelogic/go-client/pkg/otel"
-	segmenter "github.com/mutablelogic/go-media/segmenter"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	types "github.com/mutablelogic/go-server/pkg/types"
 	gowhisper "github.com/mutablelogic/go-whisper"
@@ -30,7 +29,7 @@ var onRun func(params *sys.FullParams, samples []float32)
 // Transcribe reads audio from r, and calls fn with each segment of text in
 // the audio's language
 func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) (err error) {
-	ctx, endSpan := otel.StartSpan(m.opts.tracer, ctx, "whisper.Transcribe",
+	ctx, endSpan := otel.StartSpan(m.opts.Tracer(), ctx, "whisper.Transcribe",
 		attribute.String("arg.req", types.Stringify(req)),
 	)
 	defer func() { endSpan(err) }()
@@ -40,7 +39,7 @@ func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.Transcri
 // Translate reads audio from r, and calls fn with each segment of English
 // text. The model must be multilingual.
 func (m *Model) Translate(ctx context.Context, r io.Reader, req schema.TranslateRequest, fn gowhisper.SegmentFn) (err error) {
-	ctx, endSpan := otel.StartSpan(m.opts.tracer, ctx, "whisper.Translate",
+	ctx, endSpan := otel.StartSpan(m.opts.Tracer(), ctx, "whisper.Translate",
 		attribute.String("arg.req", types.Stringify(req)),
 	)
 	defer func() { endSpan(err) }()
@@ -77,8 +76,7 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 	var id int32
 	var stop error
 	var window struct {
-		start   time.Duration
-		samples []float32
+		start time.Duration // The start of the window the model runs on
 	}
 	params.SetStateAbortCallback(state, func() bool {
 		return stop != nil || ctx.Err() != nil
@@ -102,35 +100,19 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 		}
 	})
 
-	// Decode and segment the audio
-	reader := &readErr{r: r}
-	var source io.Reader = reader
-	if seeker, ok := r.(io.Seeker); ok {
-		source = &readSeekErr{reader, seeker}
-	}
-	seg, err := segmenter.NewReader(source, sys.SampleRate, m.opts.segmenterOpts()...)
-	if err != nil {
-		return httpresponse.ErrBadRequest.Withf("can't decode the audio: %v", err)
-	}
-	defer seg.Close()
-
-	// Join the pieces between pauses into windows, and run the model on each
-	// window. A gap of silence ends a window, and isn't transcribed.
-	run := func() (err error) {
-		if len(window.samples) == 0 {
-			return nil
-		}
-		duration := time.Duration(len(window.samples)) * time.Second / sys.SampleRate
-		_, endSpan := otel.StartSpan(m.opts.tracer, ctx, "whisper.Window",
-			attribute.String("start", window.start.String()),
+	// Run the model on each window of the audio, as it's read
+	err = m.opts.Windows(ctx, r, sys.SampleRate, func(start time.Duration, samples []float32) (err error) {
+		duration := time.Duration(len(samples)) * time.Second / sys.SampleRate
+		_, endSpan := otel.StartSpan(m.opts.Tracer(), ctx, "whisper.Window",
+			attribute.String("start", start.String()),
 			attribute.String("duration", duration.String()),
 		)
 		defer func() { endSpan(err) }()
-		defer func() { window.samples = window.samples[:0] }()
+		window.start = start
 		if onRun != nil {
-			onRun(&params, window.samples)
+			onRun(&params, samples)
 		}
-		if err := sys.Whisper_full_with_state(m.ctx, state, params, window.samples); err != nil {
+		if err := sys.Whisper_full_with_state(m.ctx, state, params, samples); err != nil {
 			if stop != nil {
 				return stop
 			} else if ctx.Err() != nil {
@@ -147,48 +129,13 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 		// so the prompt is for the first one: whisper.cpp would add it again
 		params.SetPrompt("")
 		return nil
-	}
-	var failed bool // A window failed, so an error isn't from decoding
-	err = seg.Decode(ctx, func(s *segmenter.Segment) (err error) {
-		defer func() { failed = err != nil }()
-		silence := s.Class == segmenter.ClassSilence
-		switch {
-		case silence && (len(window.samples) == 0 || s.Duration >= m.opts.gap):
-			return run()
-		case !silence && s.Start+s.Duration-window.start > m.opts.window:
-			if err := run(); err != nil {
-				return err
-			}
-		}
-		if len(window.samples) == 0 {
-			window.start = s.Start
-		}
-		// The samples are only valid during the callback
-		window.samples = append(window.samples, s.Samples...)
-		return nil
 	})
-	switch {
-	case reader.err != nil && !failed && ctx.Err() == nil:
-		// The decoder ends the audio when it can't be read
-		return httpresponse.ErrBadRequest.Withf("can't read the audio: %w", reader.err)
-	case err == nil || errors.Is(err, io.EOF):
-		err = run()
-	case !failed && ctx.Err() == nil:
-		return httpresponse.ErrBadRequest.Withf("can't decode the audio: %w", err)
-	}
 
 	// Return fn's error as it is, even io.EOF
-	var fnErr stopError
-	switch {
-	case errors.As(err, &fnErr):
+	if fnErr, ok := errors.AsType[stopError](err); ok {
 		return fnErr.err
-	case ctx.Err() != nil:
-		return ctx.Err()
-	case errors.Is(err, io.EOF):
-		return nil
-	default:
-		return err
 	}
+	return err
 }
 
 // params returns the parameters for a request
@@ -230,27 +177,4 @@ func (m *Model) params(req schema.TranslateRequest, translate, diarize bool) (sy
 // stopError is fn's error, which stops the segmenter
 type stopError struct{ err error }
 
-// readErr reads the audio, and keeps the first error reading it, as the
-// decoder ends the audio at any error, until go-media returns it
-// (https://github.com/mutablelogic/go-media/issues/147)
-type readErr struct {
-	r   io.Reader
-	err error
-}
-
-// readSeekErr is a readErr which seeks, as the decoder seeks a file
-type readSeekErr struct {
-	*readErr
-	io.Seeker
-}
-
 func (e stopError) Error() string { return e.err.Error() }
-
-// Read reads the audio, and keeps the first error other than io.EOF
-func (r *readErr) Read(p []byte) (int, error) {
-	n, err := r.r.Read(p)
-	if err != nil && !errors.Is(err, io.EOF) && r.err == nil {
-		r.err = err
-	}
-	return n, err
-}
