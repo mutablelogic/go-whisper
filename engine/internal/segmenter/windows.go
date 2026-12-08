@@ -71,12 +71,14 @@ func (o *Opts) Windows(ctx context.Context, r io.Reader, sampleRate int, fn, par
 	var window struct {
 		start   time.Duration
 		samples []float32
+		silence time.Duration // The silence at the window's end so far
+		speech  int           // The samples before it
 	}
 	run := func() error {
 		if len(window.samples) == 0 {
 			return nil
 		}
-		defer func() { window.samples = window.samples[:0] }()
+		defer func() { window.samples, window.silence = window.samples[:0], 0 }()
 		if err := fn(window.start, window.samples); err != nil {
 			return runError{err}
 		}
@@ -103,9 +105,15 @@ func (o *Opts) Windows(ctx context.Context, r io.Reader, sampleRate int, fn, par
 	var failed bool // A window failed, so an error isn't from decoding
 	err = seg.Decode(ctx, func(s *media.Segment) (err error) {
 		defer func() { failed = err != nil }()
+		// Silence is cut into pieces of a step, or the window's length, so
+		// a gap is the silence at the window's end, across its pieces. It
+		// isn't passed to fn.
 		silence := s.Class == media.ClassSilence
 		switch {
-		case silence && (len(window.samples) == 0 || s.Duration >= o.gap):
+		case silence && len(window.samples) == 0:
+			return nil
+		case silence && window.silence+s.Duration >= o.gap:
+			window.samples = window.samples[:window.speech]
 			return run()
 		case !silence && s.Start+s.Duration-window.start > o.window:
 			if err := run(); err != nil {
@@ -117,6 +125,11 @@ func (o *Opts) Windows(ctx context.Context, r io.Reader, sampleRate int, fn, par
 		}
 		// The samples are only valid during the callback
 		window.samples = append(window.samples, s.Samples...)
+		if silence {
+			window.silence += s.Duration
+		} else {
+			window.silence, window.speech = 0, len(window.samples)
+		}
 
 		// Speech shorter than a piece ended at a pause, which has lasted
 		// the pause so far. The silence comes when it ends, which for live

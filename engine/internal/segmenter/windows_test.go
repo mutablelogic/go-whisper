@@ -21,7 +21,8 @@ func Test_Windows_001(t *testing.T) {
 	// When the gap is the pause, a window runs once the pause has lasted
 	// it, before the silence ends; with a longer gap, it waits for the
 	// silence to end, here at the end of the audio, unless the audio is
-	// live, which is cut each step, so the silence is seen as a gap
+	// live, which is cut each step, so the silence is seen as a gap, even
+	// when the gap is several steps
 	for _, test := range []struct {
 		name string
 		gap  time.Duration
@@ -31,6 +32,7 @@ func Test_Windows_001(t *testing.T) {
 		{"pause", 500 * time.Millisecond, false, true},
 		{"gap", time.Second, false, false},
 		{"live", time.Second, true, true},
+		{"live gap", 2 * time.Second, true, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			assert := assert.New(t)
