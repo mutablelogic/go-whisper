@@ -347,6 +347,14 @@ func (c *FullParams) SetStateAbortCallback(state *State, cb AbortCallback) {
 	c.abort_callback_user_data = setCallback(abortCb, unsafe.Pointer(state), cb)
 }
 
+// SetStateSegmentCallback sets the new segment callback for a run with a
+// state, so runs on the same context each have their own. It is called with
+// the number of new segments, which are the last ones in the state, and is
+// removed when the state is freed.
+func (c *FullParams) SetStateSegmentCallback(state *State, cb SegmentCallback) {
+	c.new_segment_callback_user_data = setCallback(segmentCb, unsafe.Pointer(state), cb)
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 

@@ -34,8 +34,8 @@ type opts struct {
 
 const (
 	// The longest audio the model runs on at once, by default and at most.
-	// whisper.cpp slides its own 30 second window across it, but segments
-	// are returned only when it ends.
+	// whisper.cpp decodes it 30 seconds at a time, returning segments as it
+	// goes, so a window's length doesn't delay them.
 	DefaultWindow = 5 * time.Minute
 	MaxWindow     = 30 * time.Minute
 
@@ -83,7 +83,7 @@ func applyOpts(opt ...Opt) (*opts, error) {
 
 // WithWindow sets the longest audio the model runs on at once, which is cut
 // at a pause. It's between one second and MaxWindow, and DefaultWindow by
-// default. A shorter window returns segments sooner.
+// default.
 func WithWindow(d time.Duration) Opt {
 	return func(o *opts) error {
 		if d < time.Second || d > MaxWindow {
