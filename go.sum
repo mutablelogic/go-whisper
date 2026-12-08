@@ -149,8 +149,8 @@ github.com/mutablelogic/go-client v1.5.1 h1:1jjCaAc7EvT0QCe4HF10LTOhaeC2m67rmZd5
 github.com/mutablelogic/go-client v1.5.1/go.mod h1:yH8PMeZHB5wS36b/VsaXTBPeFB+cuzXaDh4tiyENYSM=
 github.com/mutablelogic/go-media v1.11.5 h1:NRAaQhq4i6/DmNErkhkK0ZGha8aFPsWBIJpQ5OaOpnk=
 github.com/mutablelogic/go-media v1.11.5/go.mod h1:OekVyfht4ys1KkodWDxYin9VMyYoLpSoI2g2SRm8xCk=
-github.com/mutablelogic/go-metadata v1.1.14 h1:7imJ484DUt1xYCazEZxQRobQAsZYjdxHUjNA/cb4/6c=
-github.com/mutablelogic/go-metadata v1.1.14/go.mod h1:CKR+WKRK4HqVjT7dzi3hjAX3ooyhFwotvuMGvz8I2ug=
+github.com/mutablelogic/go-metadata v1.1.15 h1:JhcLN2ClNHfsQeF2qOObNqA0/X1X6uPJnr92THi+fbg=
+github.com/mutablelogic/go-metadata v1.1.15/go.mod h1:CKR+WKRK4HqVjT7dzi3hjAX3ooyhFwotvuMGvz8I2ug=
 github.com/mutablelogic/go-pg v1.4.7 h1:+1D5QdG6oJiFCu+gGIIkQxxDHzDBYA9W7BX4gw6oBaE=
 github.com/mutablelogic/go-pg v1.4.7/go.mod h1:ZtVOs5LqGSkLyBigRSgH+fYLVZwwpoPAHhYqEvpi4z4=
 github.com/mutablelogic/go-server v1.8.36 h1:uV1EszM+TI1p7iBemUgF3PzbQrUrqazDh/CHMJHEr2Q=
