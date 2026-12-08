@@ -1,6 +1,7 @@
 package whisper
 
 import (
+	"sync"
 	"unsafe"
 )
 
@@ -8,9 +9,10 @@ import (
 // CGO
 
 /*
-#cgo pkg-config: libwhisper
+#cgo pkg-config: whisper
 #include <whisper.h>
 #include <stdlib.h>
+#include <stdbool.h>
 
 extern void callLog(enum ggml_log_level level,char* text, void* user_data);
 
@@ -20,9 +22,9 @@ static void whisper_log_cb(enum ggml_log_level level, const char* text, void* us
 }
 
 // Set or unset logging callback
-static void whisper_log_set_ex(void* user_data) {
-	if (user_data) {
-		whisper_log_set(whisper_log_cb, user_data);
+static void whisper_log_set_ex(bool enabled) {
+	if (enabled) {
+		whisper_log_set(whisper_log_cb, NULL);
 	} else {
 		whisper_log_set(NULL, NULL);
 	}
@@ -41,6 +43,7 @@ type (
 // GLOBALS
 
 var (
+	logMu sync.RWMutex
 	cbLog func(level LogLevel, text string)
 )
 
@@ -74,12 +77,10 @@ func (v LogLevel) String() string {
 
 // Set logging output
 func Whisper_log_set(fn func(level LogLevel, text string)) {
+	logMu.Lock()
 	cbLog = fn
-	if fn == nil {
-		C.whisper_log_set_ex(nil)
-	} else {
-		C.whisper_log_set_ex((unsafe.Pointer)(uintptr(1)))
-	}
+	logMu.Unlock()
+	C.whisper_log_set_ex(C.bool(fn != nil))
 }
 
 // Call logging output
@@ -94,7 +95,10 @@ func Whisper_log(level LogLevel, text string, user_data unsafe.Pointer) {
 
 //export callLog
 func callLog(level C.enum_ggml_log_level, text *C.char, user_data unsafe.Pointer) {
-	if cbLog != nil {
-		cbLog(LogLevel(level), C.GoString(text))
+	logMu.RLock()
+	fn := cbLog
+	logMu.RUnlock()
+	if fn != nil {
+		fn(LogLevel(level), C.GoString(text))
 	}
 }

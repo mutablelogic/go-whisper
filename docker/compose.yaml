@@ -1,0 +1,47 @@
+# gowhisper, with one service for each kind of GPU: pick it with a profile
+#
+#   docker compose --profile nvidia up -d   # NVIDIA, amd64 or arm64 servers
+#   docker compose --profile vulkan up -d   # Intel, AMD and other Vulkan GPUs
+#   docker compose --profile jetson up -d   # Jetson Orin on JetPack 6
+#   docker compose --profile cpu up -d      # no GPU
+#
+# Models are kept in the gowhisper volume. The API is on port 8081.
+
+x-gowhisper: &gowhisper
+  image: ghcr.io/mutablelogic/go-whisper:${GOWHISPER_VERSION:-latest}
+  restart: unless-stopped
+  ports:
+    - "${GOWHISPER_PORT:-8081}:8081"
+  volumes:
+    - gowhisper:/data
+
+services:
+  nvidia:
+    <<: *gowhisper
+    profiles: [nvidia]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  vulkan:
+    <<: *gowhisper
+    profiles: [vulkan]
+    devices:
+      - /dev/dri:/dev/dri
+
+  jetson:
+    <<: *gowhisper
+    profiles: [jetson]
+    image: ghcr.io/mutablelogic/go-whisper:${GOWHISPER_VERSION:-latest}-jetson
+    runtime: nvidia
+
+  cpu:
+    <<: *gowhisper
+    profiles: [cpu]
+
+volumes:
+  gowhisper:

@@ -1,0 +1,47 @@
+name: Test
+
+# The tests run in the Docker image's build stage, on docker-cudaml's ml-dev,
+# with ggml's CPU backend
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# A new commit cancels the run it supersedes
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (linux/${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+      # ml-dev, with CUDA, is several gigabytes
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+          df -h /
+      - uses: docker/setup-buildx-action@v4
+      # For buildx's GitHub Actions cache, which keeps the FFmpeg layer
+      - uses: crazy-max/ghaction-github-runtime@v4
+      - name: Test
+        run: |
+          make docker-test ARCH=${{ matrix.arch }} \
+            DOCKER_BUILD_FLAGS="--cache-from type=gha,scope=test-${{ matrix.arch }} --cache-to type=gha,mode=max,scope=test-${{ matrix.arch }}"

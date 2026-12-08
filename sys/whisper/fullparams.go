@@ -3,6 +3,7 @@ package whisper
 import (
 	"encoding/json"
 	"strings"
+	"sync"
 	"unsafe"
 )
 
@@ -10,7 +11,7 @@ import (
 // CGO
 
 /*
-#cgo pkg-config: libwhisper
+#cgo pkg-config: whisper
 #include <whisper.h>
 #include <stdio.h>
 #include <stdbool.h>
@@ -61,10 +62,12 @@ const (
 )
 
 var (
-	// Map a uintptr context to a callback
-	progressCb = map[uint]ProgressCallback{}
-	segmentCb  = map[uint]SegmentCallback{}
-	abortCb    = map[uint]AbortCallback{}
+	// Callbacks by context. The context pointer is the callbacks' user data,
+	// so C never holds a Go pointer
+	cbMu       sync.RWMutex
+	progressCb = map[unsafe.Pointer]ProgressCallback{}
+	segmentCb  = map[unsafe.Pointer]SegmentCallback{}
+	abortCb    = map[unsafe.Pointer]AbortCallback{}
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -314,65 +317,67 @@ func (c *FullParams) SetPrompt(v string) {
 }
 
 func (c *FullParams) SetProgressCallback(ctx *Context, cb ProgressCallback) {
-	key := cbkey(unsafe.Pointer(ctx))
-	if cb == nil {
-		c.progress_callback_user_data = nil
-		delete(progressCb, key)
-	} else {
-		c.progress_callback_user_data = unsafe.Pointer(uintptr(key))
-		progressCb[key] = cb
-	}
+	c.progress_callback_user_data = setCallback(progressCb, ctx, cb)
 }
 
 func (c *FullParams) SetSegmentCallback(ctx *Context, cb SegmentCallback) {
-	key := cbkey(unsafe.Pointer(ctx))
-	if cb == nil {
-		c.new_segment_callback_user_data = nil
-		delete(segmentCb, key)
-	} else {
-		c.new_segment_callback_user_data = unsafe.Pointer(uintptr(key))
-		segmentCb[key] = cb
-	}
+	c.new_segment_callback_user_data = setCallback(segmentCb, ctx, cb)
 }
 
 func (c *FullParams) SetAbortCallback(ctx *Context, cb AbortCallback) {
-	key := cbkey(unsafe.Pointer(ctx))
-	if cb == nil {
-		c.abort_callback_user_data = nil
-		delete(abortCb, key)
-	} else {
-		c.abort_callback_user_data = unsafe.Pointer(uintptr(key))
-		abortCb[key] = cb
-	}
+	c.abort_callback_user_data = setCallback(abortCb, ctx, cb)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
-func cbkey(ptr unsafe.Pointer) uint {
-	return uint(uintptr(ptr))
+// setCallback sets or removes (cb is nil) the callback for ctx, and returns
+// the user data for it: the context, or nil
+func setCallback[T ProgressCallback | SegmentCallback | AbortCallback](callbacks map[unsafe.Pointer]T, ctx *Context, cb T) unsafe.Pointer {
+	key := unsafe.Pointer(ctx)
+	cbMu.Lock()
+	defer cbMu.Unlock()
+	if cb == nil || ctx == nil {
+		delete(callbacks, key)
+		return nil
+	}
+	callbacks[key] = cb
+	return key
+}
+
+func getCallback[T ProgressCallback | SegmentCallback | AbortCallback](callbacks map[unsafe.Pointer]T, user_data unsafe.Pointer) T {
+	cbMu.RLock()
+	defer cbMu.RUnlock()
+	return callbacks[user_data]
+}
+
+// removeCallbacks removes the callbacks for a context, when it is freed
+func removeCallbacks(ctx *Context) {
+	key := unsafe.Pointer(ctx)
+	cbMu.Lock()
+	defer cbMu.Unlock()
+	delete(progressCb, key)
+	delete(segmentCb, key)
+	delete(abortCb, key)
 }
 
 //export whisper_progress_cb_ex
 func whisper_progress_cb_ex(ctx *C.struct_whisper_context, state *C.struct_whisper_state, progress C.int, user_data unsafe.Pointer) {
-	key := cbkey(user_data)
-	if cb, ok := progressCb[key]; ok {
+	if cb := getCallback(progressCb, user_data); cb != nil {
 		cb(int(progress))
 	}
 }
 
 //export whisper_segment_cb_ex
 func whisper_segment_cb_ex(ctx *C.struct_whisper_context, state *C.struct_whisper_state, n C.int, user_data unsafe.Pointer) {
-	key := cbkey(user_data)
-	if cb, ok := segmentCb[key]; ok {
+	if cb := getCallback(segmentCb, user_data); cb != nil {
 		cb(int(n))
 	}
 }
 
 //export whisper_abort_cb_ex
 func whisper_abort_cb_ex(user_data unsafe.Pointer) C.bool {
-	key := cbkey(user_data)
-	if cb, ok := abortCb[key]; ok {
+	if cb := getCallback(abortCb, user_data); cb != nil {
 		return C.bool(cb())
 	}
 	return C.bool(false)
@@ -380,7 +385,9 @@ func whisper_abort_cb_ex(user_data unsafe.Pointer) C.bool {
 
 // CleanupAllCallbacks clears all callbacks from global maps
 func CleanupAllCallbacks() {
-	progressCb = make(map[uint]ProgressCallback)
-	segmentCb = make(map[uint]SegmentCallback)
-	abortCb = make(map[uint]AbortCallback)
+	cbMu.Lock()
+	defer cbMu.Unlock()
+	clear(progressCb)
+	clear(segmentCb)
+	clear(abortCb)
 }

@@ -1,7 +1,7 @@
 package whisper
 
 /*
-#cgo pkg-config: libwhisper
+#cgo pkg-config: whisper
 #include <whisper.h>
 */
 import "C"

@@ -81,7 +81,7 @@ Available local models can be downloaded from [Hugging Face](https://huggingface
 
 ## Docker Deployment
 
-Docker containers [are available](https://github.com/orgs/mutablelogic/packages?repo_name=go-whisper) for AMD64, ARM64 architectures for Linux, in two variants which are compatible with Vulkan and CUDA GPU's. For detailed Docker deployment instructions, including GPU support, environment configuration, and production setup, see the [Docker Guide](doc/docker.md).
+Docker images [are available](https://github.com/orgs/mutablelogic/packages?repo_name=go-whisper) for Linux on amd64 and arm64, and for Jetson. One image picks CUDA, Vulkan or the CPU at runtime. See the [Docker Guide](doc/docker.md).
 
 ## CLI Usage Examples
 
@@ -115,8 +115,8 @@ Use `gowhisper --help` or `gowhisper <command> --help` for more options and deta
   - [`httphandler/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/pkg/httphandler) - HTTP server handlers and routing
   - [`schema/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/pkg/schema) - API schema definitions and types
   - [`manager.go`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/pkg) - Service orchestration and provider routing
-- `sys` contains the [bindings](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/whisper) to the `whisper.cpp` library
-- `third_party` is a submodule for the whisper.cpp source, and ffmpeg bindings
+- `sys` contains the [bindings](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/whisper) to the `whisper.cpp` library, and `sys/ggml`, which loads ggml's GPU backends at runtime
+- `third_party` has submodules: docker-cudaml, which builds ggml and whisper.cpp, and go-media, which builds FFmpeg
 
 ### Architecture
 
@@ -185,14 +185,8 @@ flowchart LR
 
 ### Building
 
-For detailed build instructions, see the [Build Guide](doc/build.md). This covers:
-
-- Building Docker images with CUDA or Vulkan support
-- Building from source on macOS (Metal), Linux (CUDA/Vulkan), and other platforms
-- Installing dependencies for each platform
-- Building the client-only binary
-
-For Docker deployment and GPU configuration, see the [Docker Guide](doc/docker.md).
+See the [Build Guide](doc/build.md): `make` builds the libraries and `build/gowhisper`, `make docker` the image,
+and `make gowhisper-client` the client alone.
 
 ## Contributing & License
 
@@ -218,6 +212,6 @@ repository for more information:
 > [https://ffmpeg.org/](https://ffmpeg.org/)\
 > Copyright (c) the FFmpeg developers
 
-This software links to static libraries of [whisper.cpp](https://github.com/ggerganov/whisper.cpp) licensed under
+This software links to shared libraries of [whisper.cpp](https://github.com/ggerganov/whisper.cpp) licensed under
 the [MIT License](https://opensource.org/licenses/MIT). This software links to static libraries of ffmpeg licensed under the
 [LGPL 2.1 License](http://www.gnu.org/licenses/old-licenses/lgpl-2.1.html).
