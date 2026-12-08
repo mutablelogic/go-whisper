@@ -4,8 +4,10 @@
 package httphandler
 
 import (
+	"bufio"
 	_ "embed"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -74,6 +76,22 @@ func httpError(w http.ResponseWriter, err error, detail ...any) {
 		response.Detail = detail
 	}
 	_ = httpresponse.JSON(w, response.Code, 2, response)
+}
+
+// startBody reads the start of the request's body before the response is
+// written, which a client sends only once it's asked to continue, when it
+// sends "Expect: 100-continue", as curl does with a large body: it doesn't
+// send it once the response has started
+func startBody(r *http.Request) error {
+	body := bufio.NewReader(r.Body)
+	if _, err := body.Peek(1); err != nil && !errors.Is(err, io.EOF) {
+		return httpresponse.ErrBadRequest.Withf("%v", err)
+	}
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{body, r.Body}
+	return nil
 }
 
 // noDeadlines clears the response's read and write deadlines, for a

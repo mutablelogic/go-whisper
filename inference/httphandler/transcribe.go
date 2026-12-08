@@ -48,6 +48,10 @@ func transcriptionHandler(manager *inference.Manager, router *httprouter.Router,
 		// POST
 		item.Post(func(w http.ResponseWriter, r *http.Request) {
 			fullDuplex(w)
+			if err := startBody(r); err != nil {
+				httpError(w, err)
+				return
+			}
 			stream, err := textStream(w, r)
 			if err != nil {
 				httpError(w, err)
