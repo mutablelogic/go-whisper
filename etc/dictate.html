@@ -21,6 +21,7 @@
   button { min-width: 8rem; margin: 1rem .5rem 1rem 0; cursor: pointer; }
   #text { min-height: 10rem; border: 1px solid #ccc; border-radius: 6px; padding: 1rem; white-space: pre-wrap; }
   #text .segment:hover { background: #eef; }
+  #text .partial { color: #999; }
   #status { color: #666; font-size: .9rem; }
   #level { width: 8rem; height: .6rem; vertical-align: middle; }
   .error { color: #b00; }
@@ -139,7 +140,19 @@ async function start() {
       case 'task':
         status('Listening, as task ' + body.id + ': text appears when you pause.');
         break;
+      case 'partial': {
+        // The text so far, which the next partial, or segment, replaces
+        let span = $('text').querySelector('.partial');
+        if (!span) {
+          span = document.createElement('span');
+          span.className = 'partial';
+          $('text').append(span);
+        }
+        span.textContent = body.text;
+        break;
+      }
       case 'segment': {
+        $('text').querySelector('.partial')?.remove();
         const span = document.createElement('span');
         span.className = 'segment';
         span.textContent = body.text;
@@ -149,6 +162,7 @@ async function start() {
         break;
       }
       case 'done':
+        $('text').querySelector('.partial')?.remove();
         status('Done: ' + body.duration.toFixed(1) + 's' + (body.language ? ', ' + body.language : '') + '.');
         break;
       case 'error':

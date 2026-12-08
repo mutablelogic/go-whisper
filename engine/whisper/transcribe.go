@@ -60,7 +60,7 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 	}
 
 	// Parameters, windows and state
-	opts, err := m.opts.For(req.Window, req.Gap)
+	opts, err := m.opts.For(req.Window, req.Gap, req.Step)
 	if err != nil {
 		return err
 	}
@@ -111,7 +111,69 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 		}
 	})
 
-	// Run the model on each window of the audio, as it's read
+	// Partial text is run on a state of its own, without context, so it
+	// isn't the context of the next window, or of the next partial run
+	var partial struct {
+		state  *sys.State
+		params sys.FullParams
+	}
+	defer func() {
+		if partial.state != nil {
+			sys.Whisper_free_state(partial.state)
+			partial.params.Close()
+		}
+	}()
+	partialFn := func(start time.Duration, samples []float32) error {
+		if fn == nil {
+			return nil
+		}
+		if partial.state == nil {
+			params, err := m.params(req, translate, false)
+			if err != nil {
+				return err
+			}
+			state := sys.Whisper_init_state(m.ctx)
+			if state == nil {
+				params.Close()
+				return httpresponse.ErrInternalError.With("whisper.cpp can't create a state")
+			}
+			params.SetNoContext(true)
+			params.SetStateAbortCallback(state, func() bool {
+				return stop != nil || ctx.Err() != nil
+			})
+			partial.state, partial.params = state, params
+		}
+		if err := sys.Whisper_full_with_state(m.ctx, partial.state, partial.params, samples); err != nil {
+			if stop != nil {
+				return stop
+			} else if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return httpresponse.ErrInternalError.With(err.Error())
+		}
+		var text strings.Builder
+		for i := range partial.state.NumSegments() {
+			text.WriteString(partial.state.SegmentText(i))
+		}
+		language := "en"
+		if !translate {
+			language = sys.Whisper_lang_str(partial.state.LangId())
+		}
+		if err := fn(&schema.Segment{
+			Id:       id,
+			Start:    schema.Timestamp(start),
+			End:      schema.Timestamp(start + time.Duration(len(samples))*time.Second/sys.SampleRate),
+			Text:     text.String(),
+			Language: language,
+			Partial:  true,
+		}); err != nil {
+			return stopError{err}
+		}
+		return nil
+	}
+
+	// Run the model on each window of the audio, as it's read, and on the
+	// window so far for partial text
 	err = opts.Windows(ctx, r, sys.SampleRate, func(start time.Duration, samples []float32) (err error) {
 		duration := time.Duration(len(samples)) * time.Second / sys.SampleRate
 		_, endSpan := otel.StartSpan(m.opts.Tracer(), ctx, "whisper.Window",
@@ -140,7 +202,7 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 		// so the prompt is for the first one: whisper.cpp would add it again
 		params.SetPrompt("")
 		return nil
-	})
+	}, partialFn)
 
 	// Return fn's error as it is, even io.EOF
 	if fnErr, ok := errors.AsType[stopError](err); ok {

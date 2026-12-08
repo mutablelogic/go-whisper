@@ -19,6 +19,7 @@ type TranslateRequest struct {
 	Language    *string        `json:"language,omitempty" help:"Language the audio is in (two-letter code), which is detected when it isn't given. A translation is from it, into English."`
 	Window      *time.Duration `json:"window,omitempty" help:"The longest audio the model runs on at once, cut at a pause, such as 10s, which is the server's when it isn't given"`
 	Gap         *time.Duration `json:"gap,omitempty" help:"The shortest silence which ends a window, so its text is returned, and isn't transcribed, such as 500ms, which is the server's when it isn't given"`
+	Step        *time.Duration `json:"step,omitempty" help:"How often the text of a window being spoken is returned, as a partial segment, such as 1s, or zero for never, which is the default"`
 }
 
 // TranscribeRequest is a request to transcribe audio

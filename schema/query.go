@@ -45,6 +45,9 @@ func (r TranslateRequest) Query() url.Values {
 	if r.Gap != nil {
 		values.Set("gap", r.Gap.String())
 	}
+	if r.Step != nil {
+		values.Set("step", r.Step.String())
+	}
 	return values
 }
 

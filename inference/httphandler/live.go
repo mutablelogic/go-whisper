@@ -61,11 +61,13 @@ const (
 	// 16-bit little-endian samples
 	liveSampleRate = 16000
 
-	// liveWindow and liveGap are the window and gap of live audio, unless
-	// the request sets them, so its text is returned soon after it's
-	// spoken: at most a window later, and a gap after a pause
+	// liveWindow, liveGap and liveStep are the window, gap and step of
+	// live audio, unless the request sets them, so its text is returned
+	// soon after it's spoken: at most a window later, and a gap after a
+	// pause, with partial text each step while it's spoken
 	liveWindow = "10s"
 	liveGap    = "500ms"
+	liveStep   = "1s"
 )
 
 var (
@@ -106,6 +108,9 @@ func liveHandler(manager *inference.Manager, kind schema.Capability) httprespons
 		}
 		if !query.Has("gap") {
 			query.Set("gap", liveGap)
+		}
+		if !query.Has("step") {
+			query.Set("step", liveStep)
 		}
 		events := &socketEvents{ws: conn}
 		t := &transcription{manager: manager, kind: kind, events: events}

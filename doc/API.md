@@ -25,6 +25,7 @@ With `Accept: text/event-stream`, a pull streams `progress` events, then `done` 
 - The audio is the body, with `model` and the other values in the query, or a `multipart/form-data` file, after the values.
 - The values are `model`, `language` (detected when it isn't given), `prompt`, `temperature`, and `diarize` (transcribe only).
 - `window` and `gap` (such as `10s` and `500ms`) replace the server's `--window`, and the silence which ends a window.
+- `step` (such as `1s`) streams `partial` events with the text of a window so far, which the next partial or the window's segments replace. Off by default.
 - The audio is transcribed as it's uploaded, and closing the request cancels its task.
 - The result is the transcription: `task`, `language`, `duration`, `text` and `segments`, with times in seconds.
 - With `Accept: text/event-stream`, the response is a `task` event with the task, a `segment` event for each segment, then `done` with the transcription, without its segments, or `error`.
@@ -39,7 +40,7 @@ curl -F model=ggml-tiny.en -F audio=@samples/jfk.wav localhost:8081/api/translat
 - `GET` upgrades to a WebSocket, with the values in the query.
 - The client sends binary messages of mono signed 16-bit little-endian samples at 16 kHz, then an empty one when the audio ends.
 - The server sends the stream's events as JSON text messages, such as `{"event": "segment", "data": {...}}`.
-- A segment is sent when a pause, or the window's length, ends it: by default a 10s window and a 500ms gap.
+- A segment is sent when a pause, or the window's length, ends it, with `partial` events while it's spoken: by default a 10s window, a 500ms gap and a 1s step.
 - The server closes the connection after `done`, or with 4000 plus the error's status, such as 4404.
 
 ## Tasks

@@ -112,8 +112,10 @@ func (t *transcribeTask) Run(ctx gowhisper.TaskContext) (err error) {
 				return err
 			}
 		}
-		end = max(end, segment.End)
-		ctx.Progress(uint64(time.Duration(end).Milliseconds()), 0)
+		if !segment.Partial {
+			end = max(end, segment.End)
+			ctx.Progress(uint64(time.Duration(end).Milliseconds()), 0)
+		}
 		return nil
 	})
 }

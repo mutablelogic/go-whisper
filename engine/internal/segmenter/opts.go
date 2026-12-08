@@ -27,6 +27,7 @@ type Opts struct {
 	window    time.Duration // The longest audio the model runs on at once
 	pause     time.Duration // The shortest pause audio is cut at
 	gap       time.Duration // The shortest silence which isn't transcribed
+	step      time.Duration // How often a window being spoken is run for partial text, or zero for never
 	threshold float64       // RMS energy below which audio is silence, zero for the default
 	vad       VAD           // Voice activity detection, or VADNone
 	tracer    trace.Tracer  // Traces the engine's methods, when it isn't nil
@@ -51,6 +52,9 @@ const (
 
 	// The shortest pause the segmenter detects
 	minPause = 100 * time.Millisecond
+
+	// The shortest step between partial runs
+	minStep = 250 * time.Millisecond
 )
 
 const (
@@ -128,10 +132,12 @@ func WithSilence(pause, gap time.Duration, threshold float64) Opt {
 	}
 }
 
-// For returns the options for a request, with its window and gap when
-// they aren't nil, as WithWindow and WithSilence set them. A gap shorter
-// than the pause shortens the pause too, so the gap can end a window.
-func (o *Opts) For(window, gap *time.Duration) (*Opts, error) {
+// For returns the options for a request, with its window, gap and step
+// when they aren't nil, as WithWindow and WithSilence set them. A gap
+// shorter than the pause shortens the pause too, so the gap can end a
+// window. A step, when it isn't zero, is how often a window being spoken
+// is run for partial text.
+func (o *Opts) For(window, gap, step *time.Duration) (*Opts, error) {
 	opts := *o
 	if window != nil {
 		if err := WithWindow(*window)(&opts); err != nil {
@@ -144,6 +150,12 @@ func (o *Opts) For(window, gap *time.Duration) (*Opts, error) {
 		}
 		opts.gap = *gap
 		opts.pause = min(opts.pause, *gap)
+	}
+	if step != nil {
+		if *step != 0 && (*step < minStep || *step > opts.window) {
+			return nil, httpresponse.ErrBadRequest.Withf("step must be zero, or between %v and the window %v, got %v", minStep, opts.window, *step)
+		}
+		opts.step = *step
 	}
 	return &opts, nil
 }
@@ -180,6 +192,15 @@ func (o *Opts) Tracer() trace.Tracer {
 	return o.tracer
 }
 
+// piece returns the longest piece of audio the segmenter cuts: the step,
+// so a window being spoken is seen as it grows, or else the window
+func (o *Opts) piece() time.Duration {
+	if o.step > 0 {
+		return o.step
+	}
+	return o.window
+}
+
 // segmenterOpts returns the segmenter's options
 func (o *Opts) segmenterOpts() []media.Opt {
 	// The segmenter's default threshold is DefaultThreshold, or none with
@@ -196,7 +217,7 @@ func (o *Opts) segmenterOpts() []media.Opt {
 		mode = media.ModeVADVeryAggressive
 	}
 	return []media.Opt{
-		media.WithSegments(o.window),
+		media.WithSegments(o.piece()),
 		media.WithMode(mode, o.pause, o.threshold),
 	}
 }

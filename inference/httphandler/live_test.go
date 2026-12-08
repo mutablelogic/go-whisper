@@ -35,12 +35,15 @@ func Test_Live_001(t *testing.T) {
 	sendAudio(t, conn, "hello\n", "world\n", "")
 	events, code := readLive(t, conn)
 	assert.Equal(websocket.StatusNormalClosure, code)
-	if assert.Equal([]string{schema.EventTask, schema.EventSegment, schema.EventSegment, schema.EventDone}, liveNames(events)) {
-		var segment schema.Segment
-		require.NoError(t, json.Unmarshal(events[1].Data, &segment))
+	if assert.Equal([]string{schema.EventTask, schema.EventPartial, schema.EventSegment, schema.EventPartial, schema.EventSegment, schema.EventDone}, liveNames(events)) {
+		var partial, segment schema.Segment
+		require.NoError(t, json.Unmarshal(events[1].Data, &partial))
+		assert.True(partial.Partial)
+		require.NoError(t, json.Unmarshal(events[2].Data, &segment))
 		assert.Equal(" hello", segment.Text)
+		assert.False(segment.Partial)
 		var result schema.Transcription
-		require.NoError(t, json.Unmarshal(events[3].Data, &result))
+		require.NoError(t, json.Unmarshal(events[5].Data, &result))
 		assert.Equal("transcribe", result.Task)
 		assert.Equal("fr", result.Language)
 		assert.Equal("hello world", result.Text)
@@ -56,9 +59,9 @@ func Test_Live_002(t *testing.T) {
 	sendAudio(t, conn, "hello\nwor", "ld\n", "")
 	events, code := readLive(t, conn)
 	assert.Equal(websocket.StatusNormalClosure, code)
-	if assert.Len(events, 4) {
+	if assert.Len(events, 6) {
 		var result schema.Transcription
-		require.NoError(t, json.Unmarshal(events[3].Data, &result))
+		require.NoError(t, json.Unmarshal(events[5].Data, &result))
 		assert.Equal("translate", result.Task)
 		assert.Equal("HELLO WORLD", result.Text)
 	}
@@ -204,6 +207,9 @@ func Test_Live_007(t *testing.T) {
 			req := r.(schema.TranscribeRequest)
 			if assert.NotNil(req.Window) && assert.NotNil(req.Gap) {
 				got[*req.Window] = *req.Gap
+			}
+			if assert.NotNil(req.Step) {
+				assert.Equal(time.Second, *req.Step)
 			}
 		}
 		assert.Equal(map[time.Duration]time.Duration{10 * time.Second: 500 * time.Millisecond, 20 * time.Second: 300 * time.Millisecond}, got)

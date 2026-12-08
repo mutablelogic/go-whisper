@@ -308,3 +308,29 @@ func joined(segments []*schema.Segment) string {
 	}
 	return strings.Join(text, " ")
 }
+
+func Test_Transcribe_006(t *testing.T) {
+	// With a step, there's partial text of a window being spoken, before its
+	// segments, which are as they are without one
+	assert := assert.New(t)
+	model := load(t)
+	step := time.Second
+	segments, err := transcribe(model, open(t, sampleEN), schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Step: &step}})
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	var partials, final []*schema.Segment
+	for _, segment := range segments {
+		if segment.Partial {
+			partials = append(partials, segment)
+		} else {
+			final = append(final, segment)
+		}
+	}
+	t.Log(partials)
+	assert.NotEmpty(partials)
+	assert.Contains(words(final), jfk)
+	for i, segment := range final {
+		assert.Equal(int32(i), segment.Id)
+	}
+}

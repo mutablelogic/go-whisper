@@ -150,6 +150,13 @@ func (t *transcription) run(ctx context.Context, query url.Values, audio io.Read
 	var segments []*schema.Segment
 	fn := func(segment *schema.Segment) error {
 		<-started
+		if segment.Partial {
+			// Partial text is an event, and isn't in the result
+			if t.events != nil {
+				t.events.Write(schema.EventPartial, segment)
+			}
+			return nil
+		}
 		segments = append(segments, segment)
 		if t.events != nil {
 			t.events.Write(schema.EventSegment, segment)

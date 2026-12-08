@@ -42,17 +42,17 @@ func Test_Opts_002(t *testing.T) {
 	}
 	ptr := func(d time.Duration) *time.Duration { return &d }
 
-	same, err := opts.For(nil, nil)
+	same, err := opts.For(nil, nil, nil)
 	if assert.NoError(err) {
 		window, pause, gap := segmenter.Durations(same)
 		assert.Equal([]time.Duration{time.Minute, segmenter.DefaultPause, segmenter.DefaultGap}, []time.Duration{window, pause, gap})
 	}
-	live, err := opts.For(ptr(10*time.Second), ptr(300*time.Millisecond))
+	live, err := opts.For(ptr(10*time.Second), ptr(300*time.Millisecond), nil)
 	if assert.NoError(err) {
 		window, pause, gap := segmenter.Durations(live)
 		assert.Equal([]time.Duration{10 * time.Second, 300 * time.Millisecond, 300 * time.Millisecond}, []time.Duration{window, pause, gap})
 	}
-	longer, err := opts.For(nil, ptr(2*time.Second))
+	longer, err := opts.For(nil, ptr(2*time.Second), nil)
 	if assert.NoError(err) {
 		_, pause, gap := segmenter.Durations(longer)
 		assert.Equal([]time.Duration{segmenter.DefaultPause, 2 * time.Second}, []time.Duration{pause, gap})
@@ -63,8 +63,15 @@ func Test_Opts_002(t *testing.T) {
 	assert.Equal([]time.Duration{time.Minute, segmenter.DefaultGap}, []time.Duration{window, gap})
 
 	// Out of range
-	for _, d := range [][2]*time.Duration{{ptr(500 * time.Millisecond), nil}, {nil, ptr(50 * time.Millisecond)}} {
-		_, err := opts.For(d[0], d[1])
+	for _, d := range [][3]*time.Duration{
+		{ptr(500 * time.Millisecond), nil, nil},
+		{nil, ptr(50 * time.Millisecond), nil},
+		{nil, nil, ptr(100 * time.Millisecond)},
+		{ptr(5 * time.Second), nil, ptr(10 * time.Second)},
+	} {
+		_, err := opts.For(d[0], d[1], d[2])
 		assert.ErrorIs(err, httpresponse.ErrBadRequest)
 	}
+	_, err = opts.For(nil, nil, ptr(0))
+	assert.NoError(err)
 }
