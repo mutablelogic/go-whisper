@@ -54,6 +54,7 @@ func (m *Manager) PullModel(ctx context.Context, id string, keepAlive time.Durat
 		m.mu.Lock()
 		l.expiresAt = time.Now().Add(keepAlive)
 		m.mu.Unlock()
+		m.release(l)
 	}
 	model, err := m.merge(ctx, catalog)
 	if err != nil {

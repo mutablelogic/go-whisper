@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	// Packages
@@ -29,18 +30,21 @@ type Manager struct {
 	tasks  *task.Manager
 	models *model.Manager
 
-	mu     sync.Mutex
-	loaded map[string]*loaded // By engine and model id
-	closed bool
+	mu      sync.Mutex
+	loaded  map[string]*loaded // By engine and model id
+	closed  bool
+	running atomic.Bool // While Run runs
 }
 
 // loaded is a model which is loaded, or loading until ready is closed
 type loaded struct {
+	key       string // Its engine and model id
 	ready     chan struct{}
 	instance  gowhisper.Instance
 	err       error
 	loadedAt  time.Time // Set before ready is closed
 	expiresAt time.Time // When it's kept loaded until, guarded by the manager's lock
+	users     int       // How many use it, guarded by the manager's lock
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -139,6 +143,7 @@ func (m *Manager) WithModel(ctx context.Context, id string, fn func(gowhisper.In
 	if err != nil {
 		return err
 	}
+	defer m.release(l)
 	return fn(l.instance)
 }
 
@@ -146,8 +151,37 @@ func (m *Manager) WithModel(ctx context.Context, id string, fn func(gowhisper.In
 // PRIVATE METHODS
 
 // instance returns a model which is loaded, loading it when it isn't, from
-// the cache when it's pulled
+// the cache when it's pulled, which is used until it's released, so it isn't
+// unloaded when its keep-alive passes
 func (m *Manager) instance(ctx context.Context, id string) (*loaded, error) {
+	for {
+		l, err := m.loadOnce(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+
+		// It's used, unless it was unloaded while it loaded
+		m.mu.Lock()
+		current := m.loaded[l.key] == l
+		if current {
+			l.users++
+		}
+		m.mu.Unlock()
+		if current {
+			return l, nil
+		}
+	}
+}
+
+// release says a model is no longer used
+func (m *Manager) release(l *loaded) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	l.users--
+}
+
+// loadOnce returns a model which is loaded, loading it when it isn't
+func (m *Manager) loadOnce(ctx context.Context, id string) (*loaded, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -165,7 +199,7 @@ func (m *Manager) instance(ctx context.Context, id string) (*loaded, error) {
 	}
 	l, ok := m.loaded[key]
 	if !ok {
-		l = &loaded{ready: make(chan struct{})}
+		l = &loaded{key: key, ready: make(chan struct{})}
 		m.loaded[key] = l
 		m.mu.Unlock()
 		if model, err := m.merge(ctx, catalog); err != nil {
