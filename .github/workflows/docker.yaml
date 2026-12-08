@@ -93,10 +93,18 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Only a release which isn't a prerelease is tagged latest, not a
+      # prerelease, or a run by hand
       - name: Create manifests
         env:
           V: ${{ needs.var.outputs.version }}
+          LATEST: ${{ github.event_name == 'release' && !github.event.release.prerelease }}
         run: |
           I="${DOCKER_REGISTRY}/go-whisper"
-          docker buildx imagetools create -t "$I:$V" -t "$I:latest" "$I:$V-amd64" "$I:$V-arm64"
-          docker buildx imagetools create -t "$I:$V-jetson" -t "$I:latest-jetson" "$I:$V-jetson-arm64"
+          if [ "${LATEST}" = "true" ]; then
+            docker buildx imagetools create -t "$I:$V" -t "$I:latest" "$I:$V-amd64" "$I:$V-arm64"
+            docker buildx imagetools create -t "$I:$V-jetson" -t "$I:latest-jetson" "$I:$V-jetson-arm64"
+          else
+            docker buildx imagetools create -t "$I:$V" "$I:$V-amd64" "$I:$V-arm64"
+            docker buildx imagetools create -t "$I:$V-jetson" "$I:$V-jetson-arm64"
+          fi
