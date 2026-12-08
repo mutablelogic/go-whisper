@@ -3,6 +3,7 @@ package inference_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -95,17 +96,26 @@ func Test_Transcribe_003(t *testing.T) {
 	}
 
 	// The instance can't do it, or the model doesn't load
-	failed := func(record *schema.Task, err error) string {
+	failed := func(record *schema.Task, err error) *httpresponse.ErrResponse {
 		if !assert.NoError(err) {
-			return ""
+			return &httpresponse.ErrResponse{}
 		}
 		record = wait(t, manager, record)
 		assert.Equal(schema.StateError, record.State)
+		if !assert.NotNil(record.Error) {
+			return &httpresponse.ErrResponse{}
+		}
 		return record.Error
 	}
-	assert.Contains(failed(manager.Translate(ctx, r, schema.TranslateRequest{Model: test.ModelTranscriber}, nil)), "doesn't translate")
-	assert.Contains(failed(manager.Transcribe(ctx, r, schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: test.ModelNone}}, nil)), "doesn't transcribe")
-	assert.NotEmpty(failed(manager.Transcribe(ctx, r, schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: test.ModelFail}}, nil)))
+	if e := failed(manager.Translate(ctx, r, schema.TranslateRequest{Model: test.ModelTranscriber}, nil)); assert.Equal(http.StatusBadRequest, e.Code) {
+		assert.Contains(e.Reason, "doesn't translate")
+	}
+	if e := failed(manager.Transcribe(ctx, r, schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: test.ModelNone}}, nil)); assert.Equal(http.StatusBadRequest, e.Code) {
+		assert.Contains(e.Reason, "doesn't transcribe")
+	}
+	if e := failed(manager.Transcribe(ctx, r, schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: test.ModelFail}}, nil)); assert.Equal(http.StatusInternalServerError, e.Code) {
+		assert.Contains(e.Reason, "can't load")
+	}
 }
 
 func Test_Transcribe_004(t *testing.T) {
@@ -130,7 +140,10 @@ func Test_Transcribe_004(t *testing.T) {
 	}
 	record = wait(t, manager, record)
 	assert.Equal(schema.StateError, record.State)
-	assert.Equal("stop", record.Error)
+	if assert.NotNil(record.Error) {
+		assert.Equal(http.StatusInternalServerError, record.Error.Code)
+		assert.Contains(record.Error.Reason, "stop")
+	}
 	assert.Equal(&schema.Progress{Current: 1000}, record.Progress)
 	assert.Equal(2, segments)
 	assert.Zero(r.Closed())

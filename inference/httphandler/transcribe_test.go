@@ -1,0 +1,179 @@
+package httphandler_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	// Packages
+	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
+	schema "github.com/mutablelogic/go-whisper/schema"
+	assert "github.com/stretchr/testify/assert"
+	require "github.com/stretchr/testify/require"
+)
+
+func Test_Transcribe_001(t *testing.T) {
+	// Audio in the body is transcribed with the values in the query
+	assert := assert.New(t)
+	server := newServer(t)
+	status, body := do(t, http.MethodPost, server.URL+"/api/transcribe?model=one&language=fr&diarize=true", "audio/wav", strings.NewReader("hello\nworld\n"))
+	if assert.Equal(http.StatusOK, status, string(body)) {
+		result := decode[schema.Transcription](t, body)
+		assert.Equal("transcribe", result.Task)
+		assert.Equal("fr", result.Language)
+		assert.Equal("hello world", result.Text)
+		assert.Equal(schema.Timestamp(2*time.Second), result.Duration)
+		assert.Len(result.Segments, 2)
+	}
+	if requests := server.engine.Requests(); assert.Len(requests, 1) {
+		req := requests[0].(schema.TranscribeRequest)
+		assert.Equal("one", req.Model)
+		if assert.NotNil(req.Diarize) {
+			assert.True(*req.Diarize)
+		}
+	}
+}
+
+func Test_Transcribe_002(t *testing.T) {
+	// Audio in a form is translated with the values before it
+	assert := assert.New(t)
+	server := newServer(t)
+	contentType, form := newForm(t, map[string]string{"model": "one"}, "hello\nworld\n")
+	status, body := do(t, http.MethodPost, server.URL+"/api/translate", contentType, form)
+	if assert.Equal(http.StatusOK, status, string(body)) {
+		result := decode[schema.Transcription](t, body)
+		assert.Equal("translate", result.Task)
+		assert.Equal("en", result.Language)
+		assert.Equal("HELLO WORLD", result.Text)
+	}
+}
+
+func Test_Transcribe_003(t *testing.T) {
+	// A stream has the task, each segment, then the result without them
+	assert := assert.New(t)
+	server := newServer(t)
+	status, body := do(t, http.MethodPost, server.URL+"/api/transcribe?model=two", "audio/wav", strings.NewReader("hello\nworld\n"), "Accept", "text/event-stream")
+	assert.Equal(http.StatusOK, status)
+	got := events(t, body)
+	if assert.Equal([]string{schema.EventTask, schema.EventSegment, schema.EventSegment, schema.EventDone}, names(got)) {
+		assert.Equal("transcribe", decode[schema.Task](t, []byte(got[0].data)).Kind)
+		assert.Equal(" world", decode[schema.Segment](t, []byte(got[2].data)).Text)
+		result := decode[schema.Transcription](t, []byte(got[3].data))
+		assert.Equal("hello world", result.Text)
+		assert.Empty(result.Segments)
+	}
+
+	// An error is the last event, which is an error response
+	status, body = do(t, http.MethodPost, server.URL+"/api/translate?model=two", "audio/wav", strings.NewReader("hello"), "Accept", "text/event-stream")
+	assert.Equal(http.StatusOK, status)
+	got = events(t, body)
+	if assert.Equal([]string{schema.EventError}, names(got)) {
+		assert.Equal(http.StatusBadRequest, decode[httpresponse.ErrResponse](t, []byte(got[0].data)).Code)
+	}
+}
+
+func Test_Transcribe_004(t *testing.T) {
+	// Errors
+	assert := assert.New(t)
+	server := newServer(t)
+	url := server.URL + "/api/"
+	for _, test := range []struct {
+		path        string
+		contentType string
+		body        io.Reader
+		status      int
+	}{
+		{"transcribe", "audio/wav", strings.NewReader("hello"), http.StatusBadRequest},                         // No model
+		{"transcribe?model=three", "audio/wav", strings.NewReader("hello"), http.StatusNotFound},               // No engine has it
+		{"translate?model=two", "audio/wav", strings.NewReader("hello"), http.StatusBadRequest},                // It doesn't translate
+		{"transcribe?model=one&temperature=x", "audio/wav", strings.NewReader("hello"), http.StatusBadRequest}, // Invalid value
+		{"transcribe?model=fail", "audio/wav", strings.NewReader("hello"), http.StatusInternalServerError},     // The task fails
+	} {
+		status, body := do(t, http.MethodPost, url+test.path, test.contentType, test.body)
+		assert.Equal(test.status, status, "%s: %s", test.path, body)
+	}
+
+	// A failed task's error is its error response
+	status, body := do(t, http.MethodPost, url+"transcribe?model=fail", "audio/wav", strings.NewReader("hello"))
+	if assert.Equal(http.StatusInternalServerError, status) {
+		response := decode[httpresponse.ErrResponse](t, body)
+		assert.Equal(http.StatusInternalServerError, response.Code)
+		assert.Contains(response.Reason, "can't load")
+	}
+
+	// A form without audio, and with two files
+	contentType, form := newForm(t, map[string]string{"model": "one"}, "")
+	status, _ = do(t, http.MethodPost, url+"transcribe", contentType, form)
+	assert.Equal(http.StatusBadRequest, status)
+	contentType, form = newForm(t, map[string]string{"model": "one"}, "hello", "world")
+	status, _ = do(t, http.MethodPost, url+"transcribe", contentType, form)
+	assert.Equal(http.StatusBadRequest, status)
+}
+
+func Test_Transcribe_005(t *testing.T) {
+	// Closing the request cancels the task, which finishes
+	assert := assert.New(t)
+	server := newServer(t)
+	r, w := io.Pipe()
+	defer w.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/api/transcribe?model=one", r)
+	require.NoError(t, err)
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	// Read the task's event, then close the request while the audio is
+	// being uploaded
+	var task schema.Task
+	scanner := bufio.NewScanner(resp.Body)
+	for name := ""; scanner.Scan(); {
+		if line := scanner.Text(); strings.HasPrefix(line, "event: ") {
+			name = strings.TrimPrefix(line, "event: ")
+		} else if name == schema.EventTask && strings.HasPrefix(line, "data: ") {
+			task = decode[schema.Task](t, []byte(strings.TrimPrefix(line, "data: ")))
+			break
+		}
+	}
+	require.NotEmpty(t, task.Kind)
+	cancel()
+
+	// The task finishes, without finishing the audio
+	record, err := server.manager.Tasks().Wait(context.Background(), task.Id)
+	if assert.NoError(err) {
+		assert.True(record.State.Finished())
+		assert.NotEqual(schema.StateDone, record.State)
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// HELPERS
+
+// newForm returns a form with the values, then a file with each content
+func newForm(t *testing.T, values map[string]string, files ...string) (string, io.Reader) {
+	t.Helper()
+	var buf bytes.Buffer
+	form := multipart.NewWriter(&buf)
+	for key, value := range values {
+		require.NoError(t, form.WriteField(key, value))
+	}
+	for _, content := range files {
+		if content == "" {
+			continue
+		}
+		w, err := form.CreateFormFile("audio", "audio.wav")
+		require.NoError(t, err)
+		_, err = w.Write([]byte(content))
+		require.NoError(t, err)
+	}
+	require.NoError(t, form.Close())
+	return form.FormDataContentType(), &buf
+}

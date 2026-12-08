@@ -1,0 +1,187 @@
+package httphandler
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+
+	// Packages
+	httprequest "github.com/mutablelogic/go-server/pkg/httprequest"
+	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
+	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
+	jsonschema "github.com/mutablelogic/go-server/pkg/jsonschema"
+	openapi "github.com/mutablelogic/go-server/pkg/openapi"
+	types "github.com/mutablelogic/go-server/pkg/types"
+	gowhisper "github.com/mutablelogic/go-whisper"
+	inference "github.com/mutablelogic/go-whisper/inference"
+	schema "github.com/mutablelogic/go-whisper/schema"
+)
+
+///////////////////////////////////////////////////////////////////////////////
+// TYPES
+
+// transcription is a transcription or translation, which a request asks for
+type transcription struct {
+	manager *inference.Manager
+	kind    schema.Capability
+	stream  *httpresponse.TextStream // Nil unless the response is a stream
+	result  *schema.Transcription
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+func transcriptionHandlers(manager *inference.Manager, router *httprouter.Router, documentation *openapi.MarkdownDoc) error {
+	return errors.Join(
+		transcriptionHandler(manager, router, documentation, schema.CapabilityTranscribe, "Transcribe", jsonschema.MustFor[schema.TranscribeRequest]()),
+		transcriptionHandler(manager, router, documentation, schema.CapabilityTranslate, "Translate", jsonschema.MustFor[schema.TranslateRequest]()),
+	)
+}
+
+func transcriptionHandler(manager *inference.Manager, router *httprouter.Router, documentation *openapi.MarkdownDoc, kind schema.Capability, summary string, request *jsonschema.Schema) error {
+	path := string(kind)
+	return router.Register(path, nil, func(item httprequest.PathItem) {
+		item.Tag("Transcription")
+
+		// POST
+		item.Post(func(w http.ResponseWriter, r *http.Request) {
+			fullDuplex(w)
+			stream, err := textStream(w, r)
+			if err != nil {
+				httpError(w, err)
+				return
+			}
+			if stream != nil {
+				defer stream.Close()
+			}
+			noDeadlines(w)
+
+			// The audio is the request's body, or the file in its form, with
+			// the request's values in the query, or the form before the file
+			t := &transcription{manager: manager, kind: kind, stream: stream}
+			files := 0
+			_, err = httprequest.Binary(r, func(_ string, values url.Values, file types.File) error {
+				if files++; files > 1 {
+					return httpresponse.ErrBadRequest.With("more than one audio file")
+				}
+				query := r.URL.Query()
+				for key, value := range values {
+					query[key] = value
+				}
+				return t.run(r.Context(), query, file)
+			})
+			if err == nil && files == 0 {
+				err = httpresponse.ErrBadRequest.With("no audio")
+			}
+
+			// Respond with the result, or the error
+			switch {
+			case stream != nil && err != nil:
+				stream.Write(schema.EventError, gowhisper.ErrResponse(err))
+			case stream != nil:
+				done := *t.result
+				done.Segments = nil
+				stream.Write(schema.EventDone, done)
+			case err != nil:
+				httpError(w, err)
+			default:
+				httpresponse.JSON(w, http.StatusOK, httprequest.Indent(r), t.result)
+			}
+		}, func(op httprequest.PathOperation) {
+			op.Summary(summary)
+			op.Description(documentation.Section(3, "POST /"+path).Body)
+			op.Query(request)
+			op.RequestBody(nil, types.ContentTypeBinary)
+			op.RequestBody(nil, types.ContentTypeFormData)
+			op.JSONResponse(http.StatusOK, jsonschema.MustFor[schema.Transcription](), "Transcription")
+			op.TextStreamResponse(http.StatusOK, "The task, each segment, then the transcription")
+			op.ErrorResponse(http.StatusBadRequest, "Invalid request, or the model can't "+path)
+			op.ErrorResponse(http.StatusNotFound, "No engine has the model")
+		})
+	})
+}
+
+// run runs the task with the audio, until it finishes, and sets the result.
+// When the request is cancelled, so is the task, which has finished with
+// the audio when run returns.
+func (t *transcription) run(ctx context.Context, query url.Values, file types.File) error {
+	// Segments wait for the task's event, as the task can start before
+	// Transcribe or Translate returns
+	started := make(chan struct{})
+	start := sync.OnceFunc(func() { close(started) })
+	defer start()
+	var segments []*schema.Segment
+	fn := func(segment *schema.Segment) error {
+		<-started
+		segments = append(segments, segment)
+		if t.stream != nil {
+			t.stream.Write(schema.EventSegment, segment)
+		}
+		return nil
+	}
+
+	// Add the task
+	var language string
+	var task *schema.Task
+	switch t.kind {
+	case schema.CapabilityTranscribe:
+		var req schema.TranscribeRequest
+		if err := httprequest.Query(query, &req); err != nil {
+			return httpresponse.ErrBadRequest.With(err.Error())
+		}
+		if req.Language != nil {
+			language = *req.Language
+		}
+		var err error
+		if task, err = t.manager.Transcribe(ctx, file.Body, req, fn); err != nil {
+			return err
+		}
+	default:
+		var req schema.TranslateRequest
+		if err := httprequest.Query(query, &req); err != nil {
+			return httpresponse.ErrBadRequest.With(err.Error())
+		}
+		language = "en"
+		var err error
+		if task, err = t.manager.Translate(ctx, file.Body, req, fn); err != nil {
+			return err
+		}
+	}
+	if t.stream != nil {
+		t.stream.Write(schema.EventTask, task)
+	}
+	start()
+
+	// Wait for it to finish, or cancel it, and wait for that
+	tasks := t.manager.Tasks()
+	record, err := tasks.Wait(ctx, task.Id)
+	if err != nil {
+		_, _ = tasks.Cancel(context.WithoutCancel(ctx), task.Id)
+		return err
+	}
+	switch record.State {
+	case schema.StateDone:
+	case schema.StateCancelled:
+		return httpresponse.ErrConflict.Withf("task %v was cancelled", task.Id)
+	case schema.StateError:
+		if record.Error != nil {
+			return record.Error
+		}
+		fallthrough
+	default:
+		return httpresponse.ErrInternalError.Withf("task %v is %s", task.Id, record.State)
+	}
+
+	// The result
+	var text strings.Builder
+	t.result = &schema.Transcription{Task: string(t.kind), Language: language, Segments: segments}
+	for _, segment := range segments {
+		text.WriteString(segment.Text)
+		t.result.Duration = max(t.result.Duration, segment.End)
+	}
+	t.result.Text = strings.TrimSpace(text.String())
+	return nil
+}

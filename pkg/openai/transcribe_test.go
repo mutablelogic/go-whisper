@@ -2,6 +2,7 @@ package openai_test
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	// Packages
 	"github.com/mutablelogic/go-client"
 	"github.com/mutablelogic/go-client/pkg/multipart"
+	"github.com/mutablelogic/go-client/pkg/transport"
 	"github.com/mutablelogic/go-server/pkg/types"
 	openai "github.com/mutablelogic/go-whisper/pkg/openai"
 	"github.com/mutablelogic/go-whisper/pkg/schema"
@@ -328,7 +330,9 @@ func NewClientWithTimeout(t *testing.T, timeout time.Duration) *openai.Client {
 	if apikey == "" {
 		t.Skip("skipping test, OPENAI_API_KEY environment variable not set")
 	}
-	opts := []client.ClientOpt{client.OptTrace(os.Stderr, true)}
+	opts := []client.ClientOpt{client.OptTransport(func(parent http.RoundTripper) http.RoundTripper {
+		return transport.NewLogging(os.Stderr, parent, true)
+	})}
 	if timeout > 0 {
 		opts = append(opts, client.OptTimeout(timeout))
 	}
