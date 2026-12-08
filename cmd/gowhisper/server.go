@@ -18,7 +18,8 @@ import (
 // CLI is the server, which is left out with the "client" tag, as it needs
 // the engines' libraries
 type CLI struct {
-	Server ServerCommands `embed:""`
+	Server    ServerCommands              `embed:""`
+	Inference inferencecmd.ClientCommands `embed:""`
 }
 
 type ServerCommands struct {

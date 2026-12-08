@@ -12,7 +12,7 @@ A speech-to-text and translation server for [whisper.cpp](https://github.com/gge
 - **Docker**: one image picks CUDA, Vulkan or the CPU at runtime
 - **GPU Support**: CUDA, Vulkan, and Metal (macOS)
 
-Remote engines (OpenAI, ElevenLabs) and the command line client are being rewritten for the new API.
+Remote engines (OpenAI, ElevenLabs) are being rewritten for the new API.
 
 ## Quick Start
 
@@ -68,6 +68,21 @@ Docker images [are available](https://github.com/orgs/mutablelogic/packages?repo
 | `--debug` | Debug logging | |
 
 Use `gowhisper run --help` for the rest.
+
+## Command Line Client
+
+The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make gowhisper-client` builds a client-only binary without cgo.
+
+| Command | Description |
+|---------|-------------|
+| `models` | List models (`--owned-by`, `--offset`, `--limit`) |
+| `model <id>` | Get a model |
+| `model-pull <id>` | Pull and load a model (`--keep-alive`, `--[no-]progress`) |
+| `model-delete <id>` | Delete a model |
+| `transcribe <model> <file>` | Transcribe audio, a segment a line; `-` reads standard input (`--language`, `--prompt`, `--temperature`, `--diarize`) |
+| `translate <model> <file>` | Translate audio into English |
+
+With `--debug`, `transcribe` and `translate` print the whole result as JSON.
 
 ## Development
 

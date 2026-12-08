@@ -138,9 +138,12 @@ func Test_WithInferenceManager_004(t *testing.T) {
 // discards unless it's set, and a data folder
 type command struct {
 	server.Cmd
-	ctx     context.Context
-	logger  *slog.Logger
-	dataDir func() (string, error)
+	ctx      context.Context
+	logger   *slog.Logger
+	dataDir  func() (string, error)
+	endpoint string // The client's endpoint
+	term     int    // The terminal's width, or zero when it isn't one
+	debug    bool
 }
 
 func (c command) Context() context.Context { return c.ctx }
@@ -156,8 +159,10 @@ func (c command) Logger() *slog.Logger {
 }
 func (c command) Tracer() trace.Tracer { return nil }
 func (c command) ClientEndpoint() (string, []client.ClientOpt, error) {
-	return "", []client.ClientOpt{client.OptTimeout(5 * time.Second)}, nil
+	return c.endpoint, []client.ClientOpt{client.OptTimeout(5 * time.Second)}, nil
 }
+func (c command) IsTerm() int   { return c.term }
+func (c command) IsDebug() bool { return c.debug }
 func (c command) DataDir() (string, error) {
 	if c.dataDir == nil {
 		return "", os.ErrNotExist
