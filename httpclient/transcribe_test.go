@@ -3,9 +3,11 @@ package httpclient_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	// Packages
 	schema "github.com/mutablelogic/go-whisper/schema"
@@ -71,4 +73,40 @@ func Test_Transcribe_002(t *testing.T) {
 		return stop
 	})
 	assert.ErrorIs(err, stop)
+
+	// io.EOF is fn's error too, not the end of the stream
+	_, err = c.Transcribe(ctx, strings.NewReader("hello\nworld\n"), schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: "one"}}, func(*schema.Segment) error {
+		return io.EOF
+	})
+	assert.ErrorIs(err, io.EOF)
+}
+
+func Test_Transcribe_003(t *testing.T) {
+	// A cancelled transcription closes its reader, so its upload doesn't
+	// wait for more audio
+	assert := assert.New(t)
+	c := newStreamingClient(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	r, w := io.Pipe()
+	defer w.Close()
+	go w.Write([]byte("hello\n")) // The start of the audio, then nothing more
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Transcribe(ctx, r, schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: "one"}}, func(*schema.Segment) error { return nil })
+		done <- err
+	}()
+	assert.Eventually(func() bool {
+		list, err := c.ListTasks(context.Background(), schema.TaskListRequest{State: schema.StateRunning})
+		return err == nil && len(list.Body) > 0
+	}, 5*time.Second, 5*time.Millisecond)
+
+	cancel()
+	select {
+	case err := <-done:
+		assert.ErrorIs(err, context.Canceled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the transcription didn't end")
+	}
+	_, err := w.Write([]byte("world\n"))
+	assert.ErrorIs(err, io.ErrClosedPipe, "the reader is closed")
 }
