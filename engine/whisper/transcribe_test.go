@@ -22,6 +22,7 @@ import (
 	whisper "github.com/mutablelogic/go-whisper/engine/whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
 	schema "github.com/mutablelogic/go-whisper/schema"
+	test "github.com/mutablelogic/go-whisper/test"
 	assert "github.com/stretchr/testify/assert"
 )
 
@@ -224,14 +225,15 @@ func Test_Transcribe_009(t *testing.T) {
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	ctx := &taskContext{Context: context.Background()}
-	if assert.NoError(task.Run(ctx)) {
-		if result, ok := ctx.result.(schema.Transcription); assert.True(ok) {
-			assert.Equal(string(schema.CapabilityTranscribe), result.Task)
-			assert.Contains(words(result.Segments), jfk)
-			assert.Greater(time.Duration(result.Duration), 10*time.Second)
-			assert.Equal(uint64(time.Duration(result.Duration).Milliseconds()), ctx.progress)
-		}
+	ctx := test.NewTaskContext(context.Background())
+	assert.NoError(task.Run(ctx))
+	results, progress := test.Results[schema.Transcription](ctx), ctx.Progresses()
+	if assert.NotEmpty(results) && assert.NotEmpty(progress) {
+		result := results[len(results)-1]
+		assert.Equal(string(schema.CapabilityTranscribe), result.Task)
+		assert.Contains(words(result.Segments), jfk)
+		assert.Greater(time.Duration(result.Duration), 10*time.Second)
+		assert.Equal(uint64(time.Duration(result.Duration).Milliseconds()), progress[len(progress)-1])
 	}
 	assert.NoError(task.Delete())
 
@@ -242,16 +244,6 @@ func Test_Transcribe_009(t *testing.T) {
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
-
-// taskContext keeps the last progress and result
-type taskContext struct {
-	context.Context
-	progress uint64
-	result   any
-}
-
-func (c *taskContext) Progress(current, _ uint64) { c.progress = current }
-func (c *taskContext) Result(v any)               { c.result = v }
 
 // load returns a model, downloaded when it isn't there, unloaded after the test
 func load(t *testing.T, name string, opt ...whisper.Opt) gowhisper.Instance {

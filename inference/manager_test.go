@@ -9,15 +9,16 @@ import (
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	gowhisper "github.com/mutablelogic/go-whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
+	test "github.com/mutablelogic/go-whisper/test"
 	assert "github.com/stretchr/testify/assert"
 )
 
 func Test_Manager_001(t *testing.T) {
 	// Engines are there once each
 	assert := assert.New(t)
-	_, err := inference.New(newEngine("a"), newEngine("a"))
+	_, err := inference.New(test.NewEngine("a"), test.NewEngine("a"))
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
-	_, err = inference.New(newEngine("a"), nil)
+	_, err = inference.New(test.NewEngine("a"), nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 	_, err = inference.New()
 	assert.NoError(err)
@@ -26,7 +27,7 @@ func Test_Manager_001(t *testing.T) {
 func Test_Manager_002(t *testing.T) {
 	// Models are found in the engines, the first which has one
 	assert := assert.New(t)
-	a, b := newEngine("a", "one", "both"), newEngine("b", "two", "both")
+	a, b := test.NewEngine("a", "one", "both"), test.NewEngine("b", "two", "both")
 	manager, err := inference.New(a, b)
 	if !assert.NoError(err) {
 		t.FailNow()
@@ -55,7 +56,7 @@ func Test_Manager_003(t *testing.T) {
 	// A model is loaded once, by its engine, however many want it at once,
 	// and unloaded when the manager closes
 	assert := assert.New(t)
-	a, b := newEngine("a", "one"), newEngine("b", "two")
+	a, b := test.NewEngine("a", "one"), test.NewEngine("b", "two")
 	manager, err := inference.New(a, b)
 	if !assert.NoError(err) {
 		t.FailNow()
@@ -71,24 +72,24 @@ func Test_Manager_003(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	assert.Equal(int32(0), a.loads.Load())
-	assert.Equal(int32(1), b.loads.Load())
+	assert.Equal(0, a.Loads())
+	assert.Equal(1, b.Loads())
 	for _, instance := range instances {
 		assert.Same(instances[0], instance)
 	}
 
 	assert.NoError(manager.Close())
-	assert.Equal(int32(1), b.closes.Load())
+	assert.Equal(1, b.Closes())
 	assert.ErrorIs(manager.WithModel(context.Background(), "two", func(gowhisper.Instance) error { return nil }), httpresponse.ErrConflict)
 	assert.NoError(manager.Close())
-	assert.Equal(int32(1), b.closes.Load())
+	assert.Equal(1, b.Closes())
 }
 
 func Test_Manager_004(t *testing.T) {
 	// A model which fails to load isn't kept, so it's loaded again; a
 	// cancelled context; fn's error
 	assert := assert.New(t)
-	a := newEngine("a", "fail", "one")
+	a := test.NewEngine("a", test.ModelFail, "one")
 	manager, err := inference.New(a)
 	if !assert.NoError(err) {
 		t.FailNow()
@@ -97,10 +98,10 @@ func Test_Manager_004(t *testing.T) {
 	called := false
 	fn := func(gowhisper.Instance) error { called = true; return nil }
 	for range 2 {
-		assert.Error(manager.WithModel(context.Background(), "fail", fn))
+		assert.Error(manager.WithModel(context.Background(), test.ModelFail, fn))
 	}
 	assert.False(called)
-	assert.Equal(int32(2), a.loads.Load())
+	assert.Equal(2, a.Loads())
 
 	// fn is never called, whether or not the model is loaded
 	ctx, cancel := context.WithCancel(context.Background())

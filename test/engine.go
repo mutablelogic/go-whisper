@@ -1,0 +1,212 @@
+// Package test has fakes for go-whisper's tests: an engine, whose models
+// transcribe lines of text, a task context, and a reader
+package test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	// Packages
+	gowhisper "github.com/mutablelogic/go-whisper"
+	schema "github.com/mutablelogic/go-whisper/schema"
+)
+
+///////////////////////////////////////////////////////////////////////////////
+// TYPES
+
+// Engine is a fake engine. Its models transcribe each line of text they
+// read as a segment one second long, and translate it into upper case.
+type Engine struct {
+	name   string
+	mu     sync.Mutex
+	models []schema.Model
+	loads  int
+	closes int
+	reqs   []any
+}
+
+// transcriber is a model which transcribes
+type transcriber struct {
+	engine *Engine
+}
+
+// translator is a model which transcribes and translates
+type translator struct {
+	transcriber
+}
+
+// none is a model which neither transcribes nor translates
+type none struct {
+	engine *Engine
+}
+
+var _ gowhisper.Engine = (*Engine)(nil)
+var _ gowhisper.Translator = (*translator)(nil)
+
+///////////////////////////////////////////////////////////////////////////////
+// GLOBALS
+
+// The ids of models which load differently, whatever their capabilities
+const (
+	ModelFail        = "fail"        // Fails to load
+	ModelTranscriber = "transcriber" // Only transcribes
+	ModelNone        = "none"        // Neither transcribes nor translates
+)
+
+// LoadTime is how long a model takes to load
+const LoadTime = 10 * time.Millisecond
+
+///////////////////////////////////////////////////////////////////////////////
+// LIFECYCLE
+
+// NewEngine returns an engine with the models, which can transcribe,
+// translate and diarize
+func NewEngine(name string, ids ...string) *Engine {
+	e := &Engine{name: name}
+	for _, id := range ids {
+		e.models = append(e.models, schema.Model{
+			Id:           id,
+			Path:         id,
+			Capabilities: []schema.Capability{schema.CapabilityTranscribe, schema.CapabilityTranslate, schema.CapabilityDiarize},
+		})
+	}
+	return e
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PUBLIC METHODS
+
+// SetCapabilities sets what a model can do
+func (e *Engine) SetCapabilities(id string, capabilities ...schema.Capability) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i := range e.models {
+		if e.models[i].Id == id {
+			e.models[i].Capabilities = capabilities
+		}
+	}
+}
+
+// Loads returns how many times a model has been loaded
+func (e *Engine) Loads() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.loads
+}
+
+// Closes returns how many times a model has been closed
+func (e *Engine) Closes() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.closes
+}
+
+// Requests returns the requests the models have transcribed or translated
+func (e *Engine) Requests() []any {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.reqs)
+}
+
+// Name returns the engine's name
+func (e *Engine) Name() string {
+	return e.name
+}
+
+// Catalog returns the engine's models
+func (e *Engine) Catalog(ctx context.Context) ([]schema.Model, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	models := make([]schema.Model, len(e.models))
+	for i, model := range e.models {
+		model.OwnedBy = e.name
+		model.Capabilities = slices.Clone(model.Capabilities)
+		models[i] = model
+	}
+	return models, nil
+}
+
+// Load returns a model, after LoadTime
+func (e *Engine) Load(ctx context.Context, model *schema.Model) (gowhisper.Instance, error) {
+	e.mu.Lock()
+	e.loads++
+	e.mu.Unlock()
+	time.Sleep(LoadTime)
+	switch model.Path {
+	case ModelFail:
+		return nil, errors.New("can't load")
+	case ModelTranscriber:
+		return &transcriber{engine: e}, nil
+	case ModelNone:
+		return &none{engine: e}, nil
+	default:
+		return &translator{transcriber{engine: e}}, nil
+	}
+}
+
+func (n *none) Close() error {
+	return n.engine.close()
+}
+
+func (t *transcriber) Close() error {
+	return t.engine.close()
+}
+
+// Transcribe returns a segment for each line read
+func (t *transcriber) Transcribe(ctx context.Context, r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) error {
+	t.engine.request(req)
+	return lines(ctx, r, strings.TrimSpace, fn)
+}
+
+// Translate returns a segment for each line read, in upper case
+func (t *translator) Translate(ctx context.Context, r io.Reader, req schema.TranslateRequest, fn gowhisper.SegmentFn) error {
+	t.engine.request(req)
+	return lines(ctx, r, strings.ToUpper, fn)
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+func (e *Engine) close() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.closes++
+	return nil
+}
+
+func (e *Engine) request(req any) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.reqs = append(e.reqs, req)
+}
+
+// lines calls fn with a segment for each line read, one second long, whose
+// text is with a leading space, like whisper.cpp's
+func lines(ctx context.Context, r io.Reader, text func(string) string, fn gowhisper.SegmentFn) error {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	for n, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := fn(&schema.Segment{
+			Id:    int32(n),
+			Start: schema.Timestamp(time.Duration(n) * time.Second),
+			End:   schema.Timestamp(time.Duration(n+1) * time.Second),
+			Text:  " " + text(strings.TrimSpace(line)),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -109,6 +109,7 @@ Use `gowhisper --help` or `gowhisper <command> --help` for more options and deta
 - The [root package](https://pkg.go.dev/github.com/mutablelogic/go-whisper) has the interfaces of engines and tasks: an engine loads a model as an instance, whose capabilities, such as `Transcriber`, tasks run on
 - `engine` has the engines: [`whisper/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/engine/whisper) loads whisper.cpp's models. The types they share are in [`schema`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/schema)
 - [`inference`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/inference) has the manager of the engines, which makes tasks, such as transcribe and translate, of requests: it loads each request's model with the engine which has it
+- [`test`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/test) has fakes for tests: an engine, a task context and a reader
 - `cmd` contains the command-line tool, which can also be run as an OpenAPI-compatible HTTP server
 - `pkg` contains the `whisper` service and client:
   - [`whisper/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/pkg/whisper) - Core whisper.cpp bindings and local transcription
