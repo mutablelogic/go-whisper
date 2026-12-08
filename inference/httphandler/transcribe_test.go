@@ -278,3 +278,13 @@ func Test_Transcribe_009(t *testing.T) {
 		}
 	}
 }
+
+func Test_Transcribe_010(t *testing.T) {
+	// With language=auto, the result has the one detected
+	assert := assert.New(t)
+	server := newServer(t)
+	status, body := do(t, http.MethodPost, server.URL+"/api/transcribe?model=one&language=AUTO", "audio/wav", strings.NewReader("hello\n"))
+	if assert.Equal(http.StatusOK, status, string(body)) {
+		assert.Equal("en", decode[schema.Transcription](t, body).Language)
+	}
+}

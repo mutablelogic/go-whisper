@@ -198,10 +198,12 @@ func (t *transcription) run(ctx context.Context, query url.Values, file types.Fi
 		return httpresponse.ErrInternalError.Withf("task %v is %s", task.Id, record.State)
 	}
 
-	// The result
+	// The result's language is the segments', which is the code of the one
+	// given, such as fr for FR or french, or the one detected, such as for
+	// auto, or else the one given, when no segment has a language
 	var text strings.Builder
-	if language == "" {
-		language = spoken(segments)
+	if detected := spoken(segments); detected != "" || strings.EqualFold(language, "auto") {
+		language = detected
 	}
 	t.result = &schema.Transcription{Task: string(t.kind), Language: language, Segments: segments}
 	for _, segment := range segments {

@@ -175,7 +175,7 @@ func (t *transcriber) Close() error {
 func (t *transcriber) Transcribe(ctx context.Context, r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) error {
 	t.engine.request(req)
 	language := "en" // as detected
-	if req.Language != nil {
+	if req.Language != nil && *req.Language != "" && !strings.EqualFold(*req.Language, "auto") {
 		language = *req.Language
 	}
 	return lines(ctx, r, language, strings.TrimSpace, fn)
