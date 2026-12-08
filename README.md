@@ -65,6 +65,7 @@ Docker images [are available](https://github.com/orgs/mutablelogic/packages?repo
 | `--whisper-vad` | Voice activity detection, which decides audio isn't speech: `none`, `quality`, `low-bitrate`, `aggressive` or `very-aggressive` | `none` |
 | `--whisper-window` | The longest audio whisper.cpp runs on at once, cut at a pause, 1s to 30m | `5m` |
 | `--task-retention` | How long a finished task's record is kept, or `0` to keep them | `24h` |
+| `--task-concurrency` | How many tasks, such as transcriptions, run at once; the rest are queued, in turn, or `0` for no limit | `1` |
 | `--debug` | Debug logging | |
 
 Use `gowhisper run --help` for the rest.
@@ -86,7 +87,7 @@ The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make 
 | `task-cancel <id>` | Cancel a queued or running task |
 | `task-delete <id>` | Delete a finished task's record |
 
-With `--debug`, `transcribe` and `translate` print the whole result as JSON.
+`transcribe` and `translate` print each segment with its times, or with `--format` the `text`, or `srt` or `vtt` subtitles, whose cues are segments joined to be read. With `--debug`, they print the whole result as JSON.
 
 ## Development
 
