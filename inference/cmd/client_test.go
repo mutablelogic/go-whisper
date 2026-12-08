@@ -76,7 +76,7 @@ func Test_Client_002(t *testing.T) {
 	for format, want := range map[string]string{
 		"text": "hello world\n",
 		"srt":  "1\n00:00:00,000 --> 00:00:02,000\nhello world\n\n",
-		"vtt":  "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nhello world\n\n",
+		"vtt":  "WEBVTT\n\nNOTE\nmodel: one\nlanguage: fr\n\n00:00:00.000 --> 00:00:02.000\nhello world\n\n",
 	} {
 		formatted := transcribe
 		formatted.Format = format
