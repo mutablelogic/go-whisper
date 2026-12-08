@@ -37,9 +37,9 @@ func Test_Flags_001(t *testing.T) {
 	require.NoError(t, err)
 	_, err = parser.Parse(nil)
 	if assert.NoError(t, err) {
-		assert.Equal(t, cmd.Flags{Retention: 24 * time.Hour}, cli.Task)
+		assert.Equal(t, cmd.Flags{Retention: 24 * time.Hour, Concurrency: 1}, cli.Task)
 	}
-	_, err = parser.Parse([]string{"--task-retention", "0"})
+	_, err = parser.Parse([]string{"--task-retention", "0", "--task-concurrency", "0"})
 	if assert.NoError(t, err) {
 		assert.Equal(t, cmd.Flags{}, cli.Task)
 	}
