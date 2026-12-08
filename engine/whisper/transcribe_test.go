@@ -208,10 +208,22 @@ func Test_Transcribe_008(t *testing.T) {
 }
 
 func Test_Transcribe_009(t *testing.T) {
-	// A transcribe task runs with the model
+	// A transcribe task runs with the model the request names
 	assert := assert.New(t)
-	model := load(t, modelTiny).(gowhisper.Transcriber)
-	task := inference.NewTranscribeTask(model, open(t, sampleEN), schema.TranscribeRequest{}, nil)
+	engine, err := whisper.New(modelDir(t, modelTiny))
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	manager, err := inference.New(engine)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	defer manager.Close()
+	req := schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: strings.TrimSuffix(modelTiny, ".bin")}}
+	task, err := manager.TranscribeTask(open(t, sampleEN), req, nil)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
 	ctx := &taskContext{Context: context.Background()}
 	if assert.NoError(task.Run(ctx)) {
 		if result, ok := ctx.result.(schema.Transcription); assert.True(ok) {
@@ -222,6 +234,10 @@ func Test_Transcribe_009(t *testing.T) {
 		}
 	}
 	assert.NoError(task.Delete())
+
+	// An English model doesn't translate
+	_, err = manager.TranslateTask(open(t, sampleEN), schema.TranslateRequest{Model: req.Model}, nil)
+	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 }
 
 ///////////////////////////////////////////////////////////////////////////////

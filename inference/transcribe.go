@@ -1,12 +1,13 @@
-// Package inference has the tasks which run on engines' instances
 package inference
 
 import (
+	"context"
 	"io"
 	"strings"
 	"time"
 
 	// Packages
+	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	gowhisper "github.com/mutablelogic/go-whisper"
 	schema "github.com/mutablelogic/go-whisper/schema"
 )
@@ -23,28 +24,45 @@ type transcribeTask struct {
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// LIFECYCLE
-
-// NewTranscribeTask returns a task which transcribes audio from r with the
-// instance, calling fn, when it isn't nil, with each segment. Its progress
-// is the end of the last segment, in milliseconds, and its result is the
-// schema.Transcription so far. Delete closes r when it's an io.Closer.
-func NewTranscribeTask(t gowhisper.Transcriber, r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) gowhisper.Task {
-	return &transcribeTask{kind: schema.CapabilityTranscribe, r: r, fn: fn, run: func(ctx gowhisper.TaskContext, fn gowhisper.SegmentFn) error {
-		return t.Transcribe(ctx, r, req, fn)
-	}}
-}
-
-// NewTranslateTask returns a task like NewTranscribeTask's, which
-// translates the audio into English
-func NewTranslateTask(t gowhisper.Translator, r io.Reader, req schema.TranslateRequest, fn gowhisper.SegmentFn) gowhisper.Task {
-	return &transcribeTask{kind: schema.CapabilityTranslate, r: r, fn: fn, run: func(ctx gowhisper.TaskContext, fn gowhisper.SegmentFn) error {
-		return t.Translate(ctx, r, req, fn)
-	}}
-}
-
-///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
+
+// TranscribeTask returns a task which transcribes audio from r with the
+// request's model, calling fn, when it isn't nil, with each segment. Its
+// progress is the end of the last segment, in milliseconds, and its result
+// is the schema.Transcription so far. Delete closes r when it's an
+// io.Closer. Returns ErrNotFound when no engine has the model, and
+// ErrBadRequest when the model doesn't transcribe.
+func (m *Manager) TranscribeTask(r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) (gowhisper.Task, error) {
+	if err := m.can(req.Model, schema.CapabilityTranscribe); err != nil {
+		return nil, err
+	}
+	return &transcribeTask{kind: schema.CapabilityTranscribe, r: r, fn: fn, run: func(ctx gowhisper.TaskContext, fn gowhisper.SegmentFn) error {
+		return m.WithModel(ctx, req.Model, func(instance gowhisper.Instance) error {
+			transcriber, ok := instance.(gowhisper.Transcriber)
+			if !ok {
+				return httpresponse.ErrBadRequest.Withf("model %q doesn't transcribe", req.Model)
+			}
+			return transcriber.Transcribe(ctx, r, req, fn)
+		})
+	}}, nil
+}
+
+// TranslateTask returns a task like TranscribeTask's, which translates the
+// audio into English
+func (m *Manager) TranslateTask(r io.Reader, req schema.TranslateRequest, fn gowhisper.SegmentFn) (gowhisper.Task, error) {
+	if err := m.can(req.Model, schema.CapabilityTranslate); err != nil {
+		return nil, err
+	}
+	return &transcribeTask{kind: schema.CapabilityTranslate, r: r, fn: fn, run: func(ctx gowhisper.TaskContext, fn gowhisper.SegmentFn) error {
+		return m.WithModel(ctx, req.Model, func(instance gowhisper.Instance) error {
+			translator, ok := instance.(gowhisper.Translator)
+			if !ok {
+				return httpresponse.ErrBadRequest.Withf("model %q doesn't translate", req.Model)
+			}
+			return translator.Translate(ctx, r, req, fn)
+		})
+	}}, nil
+}
 
 // Kind returns the capability the task uses
 func (t *transcribeTask) Kind() string {
@@ -79,6 +97,21 @@ func (t *transcribeTask) Run(ctx gowhisper.TaskContext) error {
 func (t *transcribeTask) Delete() error {
 	if closer, ok := t.r.(io.Closer); ok {
 		return closer.Close()
+	}
+	return nil
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+// can returns an error unless an engine has the model, and it has the
+// capability
+func (m *Manager) can(id string, c schema.Capability) error {
+	model, _, err := m.Model(context.Background(), id)
+	if err != nil {
+		return err
+	} else if !model.Can(c) {
+		return httpresponse.ErrBadRequest.Withf("model %q can't %s", id, c)
 	}
 	return nil
 }
