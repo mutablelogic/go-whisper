@@ -14,6 +14,7 @@ import (
 	jsonschema "github.com/mutablelogic/go-server/pkg/jsonschema"
 	openapi "github.com/mutablelogic/go-server/pkg/openapi"
 	types "github.com/mutablelogic/go-server/pkg/types"
+	gowhisper "github.com/mutablelogic/go-whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
 	schema "github.com/mutablelogic/go-whisper/schema"
 )
@@ -49,7 +50,7 @@ func transcriptionHandler(manager *inference.Manager, router *httprouter.Router,
 			fullDuplex(w)
 			stream, err := textStream(w, r)
 			if err != nil {
-				httpresponse.Error(w, err)
+				httpError(w, err)
 				return
 			}
 			if stream != nil {
@@ -78,13 +79,13 @@ func transcriptionHandler(manager *inference.Manager, router *httprouter.Router,
 			// Respond with the result, or the error
 			switch {
 			case stream != nil && err != nil:
-				stream.Write(schema.EventError, err.Error())
+				stream.Write(schema.EventError, gowhisper.ErrResponse(err))
 			case stream != nil:
 				done := *t.result
 				done.Segments = nil
 				stream.Write(schema.EventDone, done)
 			case err != nil:
-				httpresponse.Error(w, err)
+				httpError(w, err)
 			default:
 				httpresponse.JSON(w, http.StatusOK, httprequest.Indent(r), t.result)
 			}
@@ -157,8 +158,13 @@ func (t *transcription) run(ctx context.Context, query url.Values, file types.Fi
 	case schema.StateDone:
 	case schema.StateCancelled:
 		return httpresponse.ErrConflict.Withf("task %v was cancelled", task.Id)
+	case schema.StateError:
+		if record.Error != nil {
+			return record.Error
+		}
+		fallthrough
 	default:
-		return httpresponse.ErrInternalError.With(record.Error)
+		return httpresponse.ErrInternalError.Withf("task %v is %s", task.Id, record.State)
 	}
 
 	// The result

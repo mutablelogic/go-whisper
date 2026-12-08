@@ -6,6 +6,7 @@ import (
 	"uuid"
 
 	// Packages
+	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	types "github.com/mutablelogic/go-server/pkg/types"
 )
 
@@ -26,16 +27,16 @@ type Progress struct {
 // Task is a task's record: what it is, and how it's got on. It doesn't
 // keep the task's result, which could be anything, such as audio
 type Task struct {
-	Id         uuid.UUID       `json:"id"`
-	Serial     uint64          `json:"serial"`            // Incremented on each update
-	Kind       string          `json:"kind"`              // What the task does, such as transcribe
-	Request    json.RawMessage `json:"request,omitempty"` // What the task was asked to do
-	State      State           `json:"state"`
-	Progress   *Progress       `json:"progress,omitempty"`
-	Error      string          `json:"error,omitempty"` // Why the task failed
-	QueuedAt   time.Time       `json:"queued_at"`
-	StartedAt  time.Time       `json:"started_at,omitzero"`
-	FinishedAt time.Time       `json:"finished_at,omitzero"`
+	Id         uuid.UUID                 `json:"id"`
+	Serial     uint64                    `json:"serial"`            // Incremented on each update
+	Kind       string                    `json:"kind"`              // What the task does, such as transcribe
+	Request    json.RawMessage           `json:"request,omitempty"` // What the task was asked to do
+	State      State                     `json:"state"`
+	Progress   *Progress                 `json:"progress,omitempty"`
+	Error      *httpresponse.ErrResponse `json:"error,omitempty"` // Why the task failed, as an error response
+	QueuedAt   time.Time                 `json:"queued_at"`
+	StartedAt  time.Time                 `json:"started_at,omitzero"`
+	FinishedAt time.Time                 `json:"finished_at,omitzero"`
 }
 
 // TaskListRequest is a request to list tasks, in the order they were

@@ -10,6 +10,7 @@ import (
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
 	jsonschema "github.com/mutablelogic/go-server/pkg/jsonschema"
 	openapi "github.com/mutablelogic/go-server/pkg/openapi"
+	gowhisper "github.com/mutablelogic/go-whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
 	schema "github.com/mutablelogic/go-whisper/schema"
 )
@@ -40,9 +41,9 @@ func modelListHandler(manager *inference.Manager, router *httprouter.Router, doc
 		path.Get(func(w http.ResponseWriter, r *http.Request) {
 			var req schema.ModelListRequest
 			if err := httprequest.Query(r.URL.Query(), &req); err != nil {
-				httpresponse.Error(w, httpresponse.ErrBadRequest.With(err.Error()))
+				httpError(w, httpresponse.ErrBadRequest.With(err.Error()))
 			} else if list, err := manager.ListModels(r.Context(), req); err != nil {
-				httpresponse.Error(w, err)
+				httpError(w, err)
 			} else {
 				httpresponse.JSON(w, http.StatusOK, httprequest.Indent(r), list)
 			}
@@ -58,12 +59,12 @@ func modelListHandler(manager *inference.Manager, router *httprouter.Router, doc
 		path.Post(func(w http.ResponseWriter, r *http.Request) {
 			var req schema.ModelPullRequest
 			if err := httprequest.Read(r, &req); err != nil {
-				httpresponse.Error(w, httpresponse.ErrBadRequest.With(err.Error()))
+				httpError(w, httpresponse.ErrBadRequest.With(err.Error()))
 				return
 			}
 			stream, err := textStream(w, r)
 			if err != nil {
-				httpresponse.Error(w, err)
+				httpError(w, err)
 				return
 			}
 			noDeadlines(w)
@@ -79,11 +80,11 @@ func modelListHandler(manager *inference.Manager, router *httprouter.Router, doc
 			model, err := manager.PullModel(r.Context(), req.Model, req.KeepAlive, progress)
 			switch {
 			case stream != nil && err != nil:
-				stream.Write(schema.EventError, err.Error())
+				stream.Write(schema.EventError, gowhisper.ErrResponse(err))
 			case stream != nil:
 				stream.Write(schema.EventDone, model)
 			case err != nil:
-				httpresponse.Error(w, err, req.Model)
+				httpError(w, err, req.Model)
 			default:
 				httpresponse.JSON(w, http.StatusOK, httprequest.Indent(r), model)
 			}
@@ -106,7 +107,7 @@ func modelGetHandler(manager *inference.Manager, router *httprouter.Router, docu
 		// GET
 		path.Get(func(w http.ResponseWriter, r *http.Request) {
 			if model, err := manager.GetModel(r.Context(), r.PathValue("id")); err != nil {
-				httpresponse.Error(w, err, r.PathValue("id"))
+				httpError(w, err, r.PathValue("id"))
 			} else {
 				httpresponse.JSON(w, http.StatusOK, httprequest.Indent(r), model)
 			}
@@ -120,7 +121,7 @@ func modelGetHandler(manager *inference.Manager, router *httprouter.Router, docu
 		// DELETE
 		path.Delete(func(w http.ResponseWriter, r *http.Request) {
 			if model, err := manager.DeleteModel(r.Context(), r.PathValue("id")); err != nil {
-				httpresponse.Error(w, err, r.PathValue("id"))
+				httpError(w, err, r.PathValue("id"))
 			} else {
 				httpresponse.JSON(w, http.StatusOK, httprequest.Indent(r), model)
 			}

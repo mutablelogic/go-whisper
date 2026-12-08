@@ -76,7 +76,12 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 	})
 
 	// Decode and segment the audio
-	seg, err := segmenter.NewReader(r, sys.SampleRate, m.opts.segmenterOpts()...)
+	reader := &readErr{r: r}
+	var source io.Reader = reader
+	if seeker, ok := r.(io.Seeker); ok {
+		source = &readSeekErr{reader, seeker}
+	}
+	seg, err := segmenter.NewReader(source, sys.SampleRate, m.opts.segmenterOpts()...)
 	if err != nil {
 		return httpresponse.ErrBadRequest.Withf("can't decode the audio: %v", err)
 	}
@@ -133,7 +138,9 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 		}
 		return nil
 	}
-	err = seg.Decode(ctx, func(s *segmenter.Segment) error {
+	var failed bool // A window failed, so an error isn't from decoding
+	err = seg.Decode(ctx, func(s *segmenter.Segment) (err error) {
+		defer func() { failed = err != nil }()
 		silence := s.Class == segmenter.ClassSilence
 		switch {
 		case silence && (len(window.samples) == 0 || s.Duration >= m.opts.gap):
@@ -150,8 +157,14 @@ func (m *Model) transcribe(ctx context.Context, r io.Reader, req schema.Translat
 		window.samples = append(window.samples, s.Samples...)
 		return nil
 	})
-	if err == nil || errors.Is(err, io.EOF) {
+	switch {
+	case reader.err != nil && !failed && ctx.Err() == nil:
+		// The decoder ends the audio when it can't be read
+		return httpresponse.ErrBadRequest.Withf("can't read the audio: %w", reader.err)
+	case err == nil || errors.Is(err, io.EOF):
 		err = run()
+	case !failed && ctx.Err() == nil:
+		return httpresponse.ErrBadRequest.Withf("can't decode the audio: %w", err)
 	}
 
 	// Return fn's error as it is, even io.EOF
@@ -207,4 +220,26 @@ func (m *Model) params(req schema.TranslateRequest, translate, diarize bool) (sy
 // stopError is fn's error, which stops the segmenter
 type stopError struct{ err error }
 
+// readErr reads the audio, and keeps the first error reading it, as the
+// decoder ends the audio at any error
+type readErr struct {
+	r   io.Reader
+	err error
+}
+
+// readSeekErr is a readErr which seeks, as the decoder seeks a file
+type readSeekErr struct {
+	*readErr
+	io.Seeker
+}
+
 func (e stopError) Error() string { return e.err.Error() }
+
+// Read reads the audio, and keeps the first error other than io.EOF
+func (r *readErr) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && r.err == nil {
+		r.err = err
+	}
+	return n, err
+}

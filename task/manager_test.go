@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 	"uuid"
@@ -95,7 +96,11 @@ func Test_Manager_002(t *testing.T) {
 		record, err = manager.Wait(context.Background(), record.Id)
 		if assert.NoError(err) {
 			assert.Equal(schema.StateError, record.State)
-			assert.Equal("failed", record.Error)
+			if assert.NotNil(record.Error) {
+				assert.Equal("error", record.Error.Type)
+				assert.Equal(http.StatusInternalServerError, record.Error.Code)
+				assert.Contains(record.Error.Reason, "failed")
+			}
 		}
 	}
 	_, err = manager.Add(context.Background(), test.NewTask("transcribe", func() {}, nil))
@@ -225,7 +230,10 @@ func Test_Manager_006(t *testing.T) {
 		record, err := manager.Get(ctx, id)
 		if assert.NoError(err) {
 			assert.Equal(schema.StateError, record.State)
-			assert.Equal("interrupted", record.Error)
+			if assert.NotNil(record.Error) {
+				assert.Equal(http.StatusServiceUnavailable, record.Error.Code)
+				assert.Contains(record.Error.Reason, "interrupted")
+			}
 		}
 	}
 	record, err := manager.Get(ctx, done.Id)

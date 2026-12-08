@@ -206,16 +206,16 @@ func (m *Manager) run(ctx context.Context, e *entry, id uuid.UUID, kind string) 
 	}
 
 	// Write how it finished
-	state, message := schema.StateDone, ""
+	state, response := schema.StateDone, (*httpresponse.ErrResponse)(nil)
 	switch {
 	case err == nil && ctx.Err() == nil:
 	case ctx.Err() != nil:
 		state = schema.StateCancelled
 	default:
-		state, message = schema.StateError, err.Error()
+		state, response = schema.StateError, gowhisper.ErrResponse(err)
 	}
 	m.update(e, func(t *schema.Task) {
-		t.State, t.Error, t.FinishedAt = state, message, time.Now()
+		t.State, t.Error, t.FinishedAt = state, response, time.Now()
 	})
 }
 
@@ -258,7 +258,7 @@ func (m *Manager) interrupted(ctx context.Context) error {
 			return err
 		}
 		for _, t := range list.Body {
-			t.State, t.Error, t.FinishedAt = schema.StateError, "interrupted", time.Now()
+			t.State, t.Error, t.FinishedAt = schema.StateError, gowhisper.ErrResponse(httpresponse.ErrServiceUnavailable.With("interrupted")), time.Now()
 			if _, err := m.store.UpdateTask(ctx, t); err != nil && !errors.Is(err, httpresponse.ErrConflict) {
 				return err
 			}

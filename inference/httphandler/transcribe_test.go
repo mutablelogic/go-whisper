@@ -12,6 +12,7 @@ import (
 	"time"
 
 	// Packages
+	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
@@ -68,10 +69,13 @@ func Test_Transcribe_003(t *testing.T) {
 		assert.Empty(result.Segments)
 	}
 
-	// An error is the last event
+	// An error is the last event, which is an error response
 	status, body = do(t, http.MethodPost, server.URL+"/api/translate?model=two", "audio/wav", strings.NewReader("hello"), "Accept", "text/event-stream")
 	assert.Equal(http.StatusOK, status)
-	assert.Equal([]string{schema.EventError}, names(events(t, body)))
+	got = events(t, body)
+	if assert.Equal([]string{schema.EventError}, names(got)) {
+		assert.Equal(http.StatusBadRequest, decode[httpresponse.ErrResponse](t, []byte(got[0].data)).Code)
+	}
 }
 
 func Test_Transcribe_004(t *testing.T) {
@@ -95,9 +99,17 @@ func Test_Transcribe_004(t *testing.T) {
 		assert.Equal(test.status, status, "%s: %s", test.path, body)
 	}
 
+	// A failed task's error is its error response
+	status, body := do(t, http.MethodPost, url+"transcribe?model=fail", "audio/wav", strings.NewReader("hello"))
+	if assert.Equal(http.StatusInternalServerError, status) {
+		response := decode[httpresponse.ErrResponse](t, body)
+		assert.Equal(http.StatusInternalServerError, response.Code)
+		assert.Contains(response.Reason, "can't load")
+	}
+
 	// A form without audio, and with two files
 	contentType, form := newForm(t, map[string]string{"model": "one"}, "")
-	status, _ := do(t, http.MethodPost, url+"transcribe", contentType, form)
+	status, _ = do(t, http.MethodPost, url+"transcribe", contentType, form)
 	assert.Equal(http.StatusBadRequest, status)
 	contentType, form = newForm(t, map[string]string{"model": "one"}, "hello", "world")
 	status, _ = do(t, http.MethodPost, url+"transcribe", contentType, form)

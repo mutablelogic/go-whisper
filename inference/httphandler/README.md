@@ -13,7 +13,7 @@ List the models in the engines' catalogs, then those which are only in the cache
 Pull a model into the cache, unless it's there already, and return it.
 
 - The body has the `model` id, and `keep_alive`, in nanoseconds. When it's more than zero, the model is loaded, and kept loaded for that long after each use.
-- With `Accept: text/event-stream`, the response is `progress` events, with the `current` and `total` bytes, then `done` with the model, or `error`.
+- With `Accept: text/event-stream`, the response is `progress` events, with the `current` and `total` bytes, then `done` with the model, or `error` with the error response.
 - An interrupted pull resumes when it's pulled again.
 - Returns 400 if the body is invalid, or 404 if no engine has the model.
 
@@ -27,7 +27,7 @@ Unload a model, delete it from the cache, and return it. Returns 404 if it isn't
 
 ## Transcription Operations
 
-Transcriptions and translations run as tasks, with a model which can `transcribe` or `translate`. The model is loaded when it isn't, from the cache when it's pulled.
+Transcriptions and translations run as tasks, with a model which can `transcribe` or `translate`. The model is loaded when it isn't, from the cache when it's pulled. An error is an error response, with its `code` and `reason`, whether the request fails before its task runs, or its task fails, when the task's record keeps it.
 
 ### POST /transcribe
 
@@ -36,9 +36,9 @@ Transcribe audio, and return the transcription: its `text`, `language`, `duratio
 - The audio is the body, with `model` and the other values in the query, or a `multipart/form-data` file, after the values.
 - The values are `model`, and optionally `language`, a two-letter code which is detected when it isn't given, `prompt`, `temperature` and `diarize`.
 - The audio is transcribed as it's uploaded.
-- With `Accept: text/event-stream`, the response is a `task` event with the task, then a `segment` event for each segment, then `done` with the transcription, without its segments, or `error`.
+- With `Accept: text/event-stream`, the response is a `task` event with the task, then a `segment` event for each segment, then `done` with the transcription, without its segments, or `error` with the error response.
 - Closing the request cancels the task.
-- Returns 400 if the request is invalid, or the model can't transcribe, or 404 if no engine has the model.
+- Returns 400 if the request is invalid, the model can't transcribe, or the audio can't be read or decoded, or 404 if no engine has the model.
 
 ### POST /translate
 

@@ -14,6 +14,7 @@ import (
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
 	openapi "github.com/mutablelogic/go-server/pkg/openapi"
 	types "github.com/mutablelogic/go-server/pkg/types"
+	gowhisper "github.com/mutablelogic/go-whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
 )
 
@@ -61,6 +62,18 @@ func textStream(w http.ResponseWriter, r *http.Request) (*httpresponse.TextStrea
 		return nil, httpresponse.ErrInternalError.With("response can't be streamed")
 	}
 	return stream, nil
+}
+
+// httpError writes an error response, as httpresponse.Error does, with the
+// status of the error from HTTPErr, or of the error response it is
+func httpError(w http.ResponseWriter, err error, detail ...any) {
+	response := gowhisper.ErrResponse(err)
+	if len(detail) == 1 {
+		response.Detail = detail[0]
+	} else if len(detail) > 1 {
+		response.Detail = detail
+	}
+	_ = httpresponse.JSON(w, response.Code, 2, response)
 }
 
 // noDeadlines clears the response's read and write deadlines, for a

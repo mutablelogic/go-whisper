@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 	"unicode"
 
@@ -120,6 +121,10 @@ func Test_Transcribe_004(t *testing.T) {
 	}
 
 	assert.ErrorIs(model.Transcribe(context.Background(), strings.NewReader("not audio"), schema.TranscribeRequest{}, nil), httpresponse.ErrBadRequest)
+	broken := errors.New("broken")
+	err := model.Transcribe(context.Background(), io.MultiReader(io.LimitReader(open(t, sampleEN), 64<<10), iotest.ErrReader(broken)), schema.TranscribeRequest{}, nil)
+	assert.ErrorIs(err, httpresponse.ErrBadRequest)
+	assert.ErrorIs(err, broken)
 
 	assert.NoError(model.Close())
 	assert.ErrorIs(model.Transcribe(context.Background(), open(t, sampleEN), schema.TranscribeRequest{}, nil), httpresponse.ErrConflict)
