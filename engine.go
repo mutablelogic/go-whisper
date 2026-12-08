@@ -14,25 +14,24 @@ import (
 
 // Engine provides models which can used for running tasks
 type Engine interface {
-	// Name returns the engine's name
+	// Name returns the engine's name (needs to be unique across all engines)
 	Name() string
 
-	// Catalog returns the models which the engine can run, and what each
-	// can do. A local engine's have the URL each is downloaded from.
+	// Catalog returns the models which the engine can run, and what
+	// capabilities each has
 	Catalog(ctx context.Context) ([]schema.Model, error)
 
-	// Load a model into memory. It returns an
-	// error when the engine can't run the model.
+	// Load a model into memory. It returns an error when the engine can't run the model.
 	Load(ctx context.Context, model *schema.Model) (Instance, error)
 }
 
-// Instance is a loaded model. Close may unload it from memory, when
-// it's no longer being used.
+// Instance is a loaded model: safe to use until Close() is called, when it may be
+// unloaded from memory.
 type Instance interface {
 	io.Closer
 }
 
-// Transcriber is an instance which turns speech into text
+// Transcriber is an instance which turns speech into text in the same language as the audio
 type Transcriber interface {
 	Instance
 
