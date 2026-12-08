@@ -1,12 +1,12 @@
-// Package internal has what go-whisper's engines share: their options, and
-// how audio is decoded and cut at pauses into windows for a model to run on
-package internal
+// Package segmenter has the options which go-whisper's engines share, and
+// decodes audio and cuts it at pauses into windows for a model to run on
+package segmenter
 
 import (
 	"time"
 
 	// Packages
-	segmenter "github.com/mutablelogic/go-media/segmenter"
+	media "github.com/mutablelogic/go-media/segmenter"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	trace "go.opentelemetry.io/otel/trace"
 )
@@ -161,22 +161,22 @@ func (o *Opts) Tracer() trace.Tracer {
 }
 
 // segmenterOpts returns the segmenter's options
-func (o *Opts) segmenterOpts() []segmenter.Opt {
+func (o *Opts) segmenterOpts() []media.Opt {
 	// The segmenter's default threshold is DefaultThreshold, or none with
 	// voice activity detection
-	mode := segmenter.ModeSilence
+	mode := media.ModeSilence
 	switch o.vad {
 	case VADQuality:
-		mode = segmenter.ModeVADQuality
+		mode = media.ModeVADQuality
 	case VADLowBitrate:
-		mode = segmenter.ModeVADLowBitrate
+		mode = media.ModeVADLowBitrate
 	case VADAggressive:
-		mode = segmenter.ModeVADAggressive
+		mode = media.ModeVADAggressive
 	case VADVeryAggressive:
-		mode = segmenter.ModeVADVeryAggressive
+		mode = media.ModeVADVeryAggressive
 	}
-	return []segmenter.Opt{
-		segmenter.WithSegments(o.window),
-		segmenter.WithMode(mode, o.pause, o.threshold),
+	return []media.Opt{
+		media.WithSegments(o.window),
+		media.WithMode(mode, o.pause, o.threshold),
 	}
 }

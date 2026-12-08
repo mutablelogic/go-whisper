@@ -1,4 +1,4 @@
-package internal
+package segmenter
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"time"
 
 	// Packages
-	segmenter "github.com/mutablelogic/go-media/segmenter"
+	media "github.com/mutablelogic/go-media/segmenter"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 )
 
@@ -53,7 +53,7 @@ func (o *Opts) Windows(ctx context.Context, r io.Reader, sampleRate int, fn Wind
 	if seeker, ok := r.(io.Seeker); ok {
 		source = &readSeekErr{reader, seeker}
 	}
-	seg, err := segmenter.NewReader(source, sampleRate, o.segmenterOpts()...)
+	seg, err := media.NewReader(source, sampleRate, o.segmenterOpts()...)
 	if err != nil {
 		return httpresponse.ErrBadRequest.Withf("can't decode the audio: %v", err)
 	}
@@ -75,9 +75,9 @@ func (o *Opts) Windows(ctx context.Context, r io.Reader, sampleRate int, fn Wind
 		return nil
 	}
 	var failed bool // A window failed, so an error isn't from decoding
-	err = seg.Decode(ctx, func(s *segmenter.Segment) (err error) {
+	err = seg.Decode(ctx, func(s *media.Segment) (err error) {
 		defer func() { failed = err != nil }()
-		silence := s.Class == segmenter.ClassSilence
+		silence := s.Class == media.ClassSilence
 		switch {
 		case silence && (len(window.samples) == 0 || s.Duration >= o.gap):
 			return run()

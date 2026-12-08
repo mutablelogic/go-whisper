@@ -4,7 +4,7 @@ import (
 	"time"
 
 	// Packages
-	internal "github.com/mutablelogic/go-whisper/engine/internal"
+	segmenter "github.com/mutablelogic/go-whisper/engine/internal/segmenter"
 	trace "go.opentelemetry.io/otel/trace"
 )
 
@@ -12,29 +12,29 @@ import (
 // TYPES
 
 // Opt is an option for the engine. The engines share their options.
-type Opt = internal.Opt
+type Opt = segmenter.Opt
 
 // VAD is how aggressively voice activity detection decides audio isn't
 // speech
-type VAD = internal.VAD
+type VAD = segmenter.VAD
 
 ///////////////////////////////////////////////////////////////////////////////
 // GLOBALS
 
 const (
-	DefaultWindow    = internal.DefaultWindow    // The longest audio the model runs on at once, by default
-	MaxWindow        = internal.MaxWindow        // The longest audio the model runs on at once, at most
-	DefaultPause     = internal.DefaultPause     // The shortest pause audio is cut at, by default
-	DefaultGap       = internal.DefaultGap       // The shortest silence which isn't transcribed, by default
-	DefaultThreshold = internal.DefaultThreshold // RMS energy below which audio is silence, without voice activity detection
+	DefaultWindow    = segmenter.DefaultWindow    // The longest audio the model runs on at once, by default
+	MaxWindow        = segmenter.MaxWindow        // The longest audio the model runs on at once, at most
+	DefaultPause     = segmenter.DefaultPause     // The shortest pause audio is cut at, by default
+	DefaultGap       = segmenter.DefaultGap       // The shortest silence which isn't transcribed, by default
+	DefaultThreshold = segmenter.DefaultThreshold // RMS energy below which audio is silence, without voice activity detection
 )
 
 const (
-	VADNone           = internal.VADNone           // Silence is quiet audio
-	VADQuality        = internal.VADQuality        // Least aggressive: the most audio is speech
-	VADLowBitrate     = internal.VADLowBitrate     //
-	VADAggressive     = internal.VADAggressive     //
-	VADVeryAggressive = internal.VADVeryAggressive // Most aggressive: the least audio is speech
+	VADNone           = segmenter.VADNone           // Silence is quiet audio
+	VADQuality        = segmenter.VADQuality        // Least aggressive: the most audio is speech
+	VADLowBitrate     = segmenter.VADLowBitrate     //
+	VADAggressive     = segmenter.VADAggressive     //
+	VADVeryAggressive = segmenter.VADVeryAggressive // Most aggressive: the least audio is speech
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -44,7 +44,7 @@ const (
 // at a pause. It's between one second and MaxWindow, and DefaultWindow by
 // default.
 func WithWindow(d time.Duration) Opt {
-	return internal.WithWindow(d)
+	return segmenter.WithWindow(d)
 }
 
 // WithSilence sets how silence is detected: audio is cut at pauses of at
@@ -53,18 +53,18 @@ func WithWindow(d time.Duration) Opt {
 // of them is its default; for threshold that's DefaultThreshold, or none with
 // voice activity detection.
 func WithSilence(pause, gap time.Duration, threshold float64) Opt {
-	return internal.WithSilence(pause, gap, threshold)
+	return segmenter.WithSilence(pause, gap, threshold)
 }
 
 // WithVAD sets voice activity detection, so silence is audio without speech,
 // such as background noise, rather than quiet audio. The default is VADNone.
 func WithVAD(v VAD) Opt {
-	return internal.WithVAD(v)
+	return segmenter.WithVAD(v)
 }
 
 // WithTracer sets the tracer of the engine's and its models' methods, with a
 // span for each window of audio the model runs on. Without it, or when it's
 // nil, they aren't traced.
 func WithTracer(tracer trace.Tracer) Opt {
-	return internal.WithTracer(tracer)
+	return segmenter.WithTracer(tracer)
 }

@@ -1,3 +1,5 @@
+// Package internal has what go-whisper's engines share, other than
+// segmenting audio, which is in segmenter
 package internal
 
 import (
