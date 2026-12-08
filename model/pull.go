@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -34,12 +35,13 @@ type ProgressFn func(current, total uint64)
 
 // source is a file to pull, from a repository
 type source struct {
-	url    string // As the model has it, such as hf://owner/repo/file
-	owner  string
-	repo   string
-	path   string // Within the repository, and the model's folder
-	size   uint64 // Zero when it isn't known
-	sha256 string // Empty when it isn't known
+	url     string // As the model has it, such as hf://owner/repo/file
+	owner   string
+	repo    string
+	path    string // Within the repository, and the model's folder
+	size    uint64 // Zero when it isn't known
+	sha256  string // Empty when it isn't known
+	gitSHA1 string // A small file's git blob hash, or empty when it isn't known
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -56,7 +58,10 @@ const (
 	progressInterval = 250 * time.Millisecond
 )
 
-var reSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var (
+	reSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	reSHA1   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
 
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
@@ -93,6 +98,9 @@ func (m *Manager) PullModel(ctx context.Context, model *schema.Model, fn Progres
 
 	// The model is there already
 	if manifest, err := m.readManifest(dir); err == nil {
+		if manifest.Id != model.Id {
+			return nil, httpresponse.ErrInternalError.Withf("the manifest in %q is of model %q", manifest.Path, manifest.Id)
+		}
 		return manifest, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -156,7 +164,10 @@ func sources(model *schema.Model) ([]*source, error) {
 			return nil, httpresponse.ErrBadRequest.Withf("%q isn't an hf:// URL", file)
 		}
 		repo, rest, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
-		if repo == "" || rest == "" || !filepath.IsLocal(rest) || path.Clean(rest) != rest {
+		if !validName(u.Host) || !validName(repo) {
+			return nil, httpresponse.ErrBadRequest.Withf("%q isn't in a repository", file)
+		}
+		if rest == "" || !filepath.IsLocal(rest) || path.Clean(rest) != rest {
 			return nil, httpresponse.ErrBadRequest.Withf("%q isn't a file in a repository", file)
 		}
 		if rest == manifestName || seen[rest] {
@@ -196,7 +207,7 @@ func (m *Manager) pull(ctx context.Context, dir string, src *source, progress *p
 	if info, err := os.Stat(dest); err == nil && info.Mode().IsRegular() && src.size > 0 && uint64(info.Size()) == src.size {
 		if sum, err := hashFile(dest); err != nil {
 			return nil, err
-		} else if src.sha256 == "" || sum == src.sha256 {
+		} else if (src.sha256 == "" || sum == src.sha256) && gitBlobMatches(dest, src) {
 			file.Size, file.SHA256 = src.size, sum
 			progress.add(src.size)
 			return file, nil
@@ -244,6 +255,9 @@ func (m *Manager) pull(ctx context.Context, dir string, src *source, progress *p
 	if src.sha256 != "" && file.SHA256 != src.sha256 {
 		return nil, errors.Join(httpresponse.ErrGatewayError.Withf("%q has sha256 %s, not %s", src.url, file.SHA256, src.sha256), os.Remove(part))
 	}
+	if !gitBlobMatches(part, src) {
+		return nil, errors.Join(httpresponse.ErrGatewayError.Withf("%q isn't git blob %s", src.url, src.gitSHA1), os.Remove(part))
+	}
 	if err := os.Rename(part, dest); err != nil {
 		return nil, err
 	}
@@ -258,6 +272,29 @@ func restart(f *os.File, h hash.Hash) (int64, error) {
 	}
 	_, err := f.Seek(0, io.SeekStart)
 	return 0, err
+}
+
+// gitBlobMatches returns true when a file is the git blob the repository
+// says it is, or it doesn't say
+func gitBlobMatches(path string, src *source) bool {
+	if src.gitSHA1 == "" {
+		return true
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	h := sha1.New()
+	fmt.Fprintf(h, "blob %d\x00", info.Size())
+	if _, err := io.Copy(h, f); err != nil {
+		return false
+	}
+	return hex.EncodeToString(h.Sum(nil)) == src.gitSHA1
 }
 
 // hashFile returns the sha256 of a file

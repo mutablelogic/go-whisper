@@ -1,6 +1,7 @@
 package test
 
 import (
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -24,16 +25,17 @@ type Hub struct {
 	large     map[string]bool
 	corrupted map[string]bool
 	get       map[string]int
-	served    map[string]int // Bytes served
-	abort     map[string]int // Aborts the next download after this many bytes
-	auth      []string       // The Authorization header of each request
-	noRange   bool           // Ignores ranges
+	served    map[string]int  // Bytes served
+	abort     map[string]int  // Aborts the next download after this many bytes
+	auth      []string        // The Authorization header of each request
+	noRange   bool            // Ignores ranges
+	unsized   map[string]bool // Doesn't say how large a file is
 	url       string
 }
 
 // NewHub returns a hub, which is closed after the test
 func NewHub(t testing.TB) *Hub {
-	h := &Hub{content: map[string]string{}, large: map[string]bool{}, corrupted: map[string]bool{}, get: map[string]int{}, served: map[string]int{}, abort: map[string]int{}}
+	h := &Hub{content: map[string]string{}, large: map[string]bool{}, corrupted: map[string]bool{}, unsized: map[string]bool{}, get: map[string]int{}, served: map[string]int{}, abort: map[string]int{}}
 	server := httptest.NewServer(h)
 	t.Cleanup(server.Close)
 	h.url = server.URL
@@ -86,11 +88,17 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if h.corrupted[path] {
 			sha = sha256sum("something else")
 		}
-		w.Header().Set("X-Linked-Size", strconv.Itoa(len(content)))
+		if !h.unsized[path] {
+			w.Header().Set("X-Linked-Size", strconv.Itoa(len(content)))
+		}
 		w.Header().Set("X-Linked-Etag", `"`+sha+`"`)
 		http.Redirect(w, r, "/cdn/"+path, http.StatusFound)
 	default:
-		w.Header().Set("X-Linked-Etag", `"0123456789012345678901234567890123456789"`)
+		sha := gitsha1(content)
+		if h.corrupted[path] {
+			sha = gitsha1("something else")
+		}
+		w.Header().Set("X-Linked-Etag", `"`+sha+`"`)
 		h.serve(w, r, path)
 	}
 }
@@ -98,7 +106,9 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Hub) serve(w http.ResponseWriter, r *http.Request, path string) {
 	content := h.content[path]
 	if r.Method != http.MethodGet {
-		w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+		if !h.unsized[path] {
+			w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+		}
 		return
 	}
 	h.get[path]++
@@ -114,8 +124,12 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request, path string) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(content)-offset))
 		w.WriteHeader(http.StatusPartialContent)
 		content = content[offset:]
-	} else {
+	} else if !h.unsized[path] {
 		w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+	} else {
+		// Without a length, the response is chunked
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
 	}
 
 	// The connection drops part of the way through
@@ -144,6 +158,13 @@ func (h *Hub) Bytes(path string) int {
 	return h.served[path]
 }
 
+// Unsized makes the hub not say how large a file is
+func (h *Hub) Unsized(path string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.unsized[path] = true
+}
+
 // Abort makes the next download of a file drop after n bytes
 func (h *Hub) Abort(path string, n int) {
 	h.mu.Lock()
@@ -161,6 +182,12 @@ func (h *Hub) Auth() []string {
 // URL returns where the hub is
 func (h *Hub) URL() string {
 	return h.url
+}
+
+// gitsha1 returns the git blob hash of content, which is a small file's ETag
+func gitsha1(content string) string {
+	sum := sha1.Sum([]byte(fmt.Sprintf("blob %d\x00%s", len(content), content)))
+	return hex.EncodeToString(sum[:])
 }
 
 func sha256sum(content string) string {

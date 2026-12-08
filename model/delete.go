@@ -17,10 +17,10 @@ import (
 // PUBLIC METHODS
 
 // DeleteModel deletes a pulled model's folder, and its repository's and
-// owner's folders when they're empty, and returns its manifest. It waits
-// for a pull of the model to finish. Returns ErrNotFound when it isn't
-// pulled, and ErrConflict when more than one repository has a model with
-// the id.
+// owner's folders when they're empty, and returns its manifest. A model
+// whose first pull hasn't finished isn't pulled yet. Returns ErrNotFound
+// when it isn't pulled, and ErrConflict when more than one repository has a
+// model with the id.
 func (m *Manager) DeleteModel(ctx context.Context, id string) (_ *schema.Model, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "model.DeleteModel",
 		attribute.String("arg.id", id),

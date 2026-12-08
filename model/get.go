@@ -72,7 +72,13 @@ func (m *Manager) find(ctx context.Context, id string) (*schema.Model, error) {
 
 // validId returns true when a model's id is a folder name
 func validId(id string) bool {
-	return id != "" && id != "." && id == filepath.Base(id) && filepath.IsLocal(id)
+	return validName(id)
+}
+
+// validName returns true when a name is a folder in the cache: one which
+// isn't hidden, and is in its parent folder
+func validName(name string) bool {
+	return name != "" && name[0] != '.' && name == filepath.Base(name) && filepath.IsLocal(name)
 }
 
 // dirs returns the folders in a folder, except hidden ones

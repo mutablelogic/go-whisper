@@ -90,6 +90,11 @@ func Test_Pull_002(t *testing.T) {
 		{Id: "one", Files: urls("hf://owner/repo/../a.bin")},
 		{Id: "one", Files: urls("hf://owner/repo/a//b.bin")},
 		{Id: "one", Files: urls("hf://owner/repo/manifest.json")},
+		{Id: ".one", Files: urls("hf://owner/repo/a.bin")},
+		{Id: "one", Files: urls("hf://../repo/a.bin")},
+		{Id: "one", Files: urls("hf://owner/../a.bin")},
+		{Id: "one", Files: urls("hf://.owner/repo/a.bin")},
+		{Id: "one", Files: urls("hf://owner/.repo/a.bin")},
 		{Id: "one", Files: urls("hf://owner/repo/a.bin", "hf://other/repo/a.bin")},
 	} {
 		_, err := manager.PullModel(context.Background(), m, nil)
@@ -239,6 +244,63 @@ func Test_Pull_008(t *testing.T) {
 			assert.Equal("Bearer secret", auth)
 		}
 	}
+}
+
+func Test_Pull_009(t *testing.T) {
+	// A small file is checked against its git blob hash, so one which is
+	// there already, the same size but different, is pulled again, and one
+	// which isn't what the hub says isn't kept
+	assert := assert.New(t)
+	hub := test.NewHub(t)
+	hub.Add("owner/repo/small.json", `{"a":1}`, false)
+	hub.Add("owner/repo/bad.json", `{"b":2}`, false)
+	hub.Corrupt("owner/repo/bad.json")
+	manager, dir := newManager(t, hub)
+	folder := filepath.Join(dir, "owner", "repo", "one")
+	assert.NoError(os.MkdirAll(folder, 0o755))
+	assert.NoError(os.WriteFile(filepath.Join(folder, "small.json"), []byte(`{"a":2}`), 0o644))
+
+	pulled, err := manager.PullModel(context.Background(), &schema.Model{Id: "one", Files: urls("hf://owner/repo/small.json")}, nil)
+	if assert.NoError(err) {
+		assert.Equal(sum(`{"a":1}`), pulled.Files[0].SHA256)
+		assert.Equal(1, hub.Gets()["owner/repo/small.json"])
+	}
+	_, err = manager.PullModel(context.Background(), &schema.Model{Id: "two", Files: urls("hf://owner/repo/bad.json")}, nil)
+	assert.ErrorIs(err, httpresponse.ErrGatewayError)
+	assert.Empty(files(t, filepath.Join(dir, "owner", "repo", "two")))
+}
+
+func Test_Pull_010(t *testing.T) {
+	// A partial file of a file whose size isn't known starts again when the
+	// server can't resume it, such as when it's longer than the file
+	assert := assert.New(t)
+	hub := test.NewHub(t)
+	hub.Add("owner/repo/a.bin", "abc", true)
+	hub.Unsized("owner/repo/a.bin")
+	manager, dir := newManager(t, hub)
+	folder := filepath.Join(dir, "owner", "repo", "one")
+	assert.NoError(os.MkdirAll(folder, 0o755))
+	assert.NoError(os.WriteFile(filepath.Join(folder, ".a.bin.part"), []byte("stale bytes"), 0o644))
+
+	pulled, err := manager.PullModel(context.Background(), &schema.Model{Id: "one", Files: urls("hf://owner/repo/a.bin")}, nil)
+	if assert.NoError(err) {
+		assert.Equal(uint64(3), pulled.Files[0].Size)
+		assert.Equal(sum("abc"), pulled.Files[0].SHA256)
+	}
+	assert.Equal([]string{"a.bin", "manifest.json"}, files(t, folder))
+}
+
+func Test_Pull_011(t *testing.T) {
+	// A manifest which isn't of the model in its folder isn't returned
+	assert := assert.New(t)
+	hub := test.NewHub(t)
+	hub.Add("owner/repo/a.bin", "aaaa", true)
+	manager, dir := newManager(t, hub)
+	_, err := manager.PullModel(context.Background(), &schema.Model{Id: "one", Files: urls("hf://owner/repo/a.bin")}, nil)
+	assert.NoError(err)
+	assert.NoError(os.Rename(filepath.Join(dir, "owner", "repo", "one"), filepath.Join(dir, "owner", "repo", "two")))
+	_, err = manager.PullModel(context.Background(), &schema.Model{Id: "two", Files: urls("hf://owner/repo/a.bin")}, nil)
+	assert.ErrorIs(err, httpresponse.ErrInternalError)
 }
 
 ///////////////////////////////////////////////////////////////////////////////

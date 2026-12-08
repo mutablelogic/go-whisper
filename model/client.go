@@ -59,9 +59,12 @@ func (m *Manager) head(ctx context.Context, src *source) error {
 	} else if size, err := strconv.ParseUint(http.Header(resp).Get("Content-Length"), 10, 64); err == nil {
 		src.size = size
 	}
-	// Small files' ETag is a git hash, not their sha256
-	if etag := strings.Trim(linked.sha256, `"`); reSHA256.MatchString(etag) {
+	// Large files' ETag is their sha256, and small files' their git blob hash
+	switch etag := strings.Trim(linked.sha256, `"`); {
+	case reSHA256.MatchString(etag):
 		src.sha256 = etag
+	case reSHA1.MatchString(etag):
+		src.gitSHA1 = etag
 	}
 	return nil
 }
@@ -75,9 +78,14 @@ func (m *Manager) get(ctx context.Context, src *source, f *os.File, h hash.Hash,
 	}
 	d := &download{src: src, f: f, h: h, progress: progress, offset: offset}
 	if err := m.client.DoWithContext(ctx, client.NewRequest(), d, opts...); err != nil {
-		// The partial file is the whole file
+		// The partial file isn't part of the file, such as when it's longer,
+		// so start again
 		if offset > 0 && statusOf(err) == http.StatusRequestedRangeNotSatisfiable {
-			return offset, nil
+			progress.sub(uint64(offset))
+			if _, err := restart(f, h); err != nil {
+				return 0, err
+			}
+			return m.get(ctx, src, f, h, 0, progress)
 		}
 		return 0, httpError(err, src)
 	}
