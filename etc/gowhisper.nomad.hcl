@@ -214,7 +214,7 @@ job "gowhisper" {
         args = concat(
           ["run"],
           var.debug ? ["--debug"] : [],
-          ["--whisper-vad", var.whisper.vad, "--whisper-window", var.whisper.window],
+          ["--vad", var.whisper.vad, "--window", var.whisper.window],
           ["--task-retention", var.task_retention],
         )
       }

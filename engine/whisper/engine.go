@@ -4,7 +4,6 @@ package whisper
 import (
 	"context"
 	"os"
-	"path"
 	"path/filepath"
 	"sync"
 
@@ -13,6 +12,8 @@ import (
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	types "github.com/mutablelogic/go-server/pkg/types"
 	gowhisper "github.com/mutablelogic/go-whisper"
+	internal "github.com/mutablelogic/go-whisper/engine/internal"
+	segmenter "github.com/mutablelogic/go-whisper/engine/internal/segmenter"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	sys "github.com/mutablelogic/go-whisper/sys/whisper"
 	attribute "go.opentelemetry.io/otel/attribute"
@@ -24,7 +25,7 @@ import (
 // Engine loads whisper.cpp's models, from the files in its directory
 type Engine struct {
 	dir  string
-	opts *opts
+	opts *segmenter.Opts
 }
 
 // Model is a whisper.cpp model, loaded into memory. Its transcriptions and
@@ -32,7 +33,7 @@ type Engine struct {
 type Model struct {
 	mu   sync.RWMutex // Held for writing to free the model, for reading to use it
 	ctx  *sys.Context
-	opts *opts
+	opts *segmenter.Opts
 }
 
 var _ gowhisper.Engine = (*Engine)(nil)
@@ -43,9 +44,9 @@ var _ gowhisper.Translator = (*Model)(nil)
 // LIFECYCLE
 
 // New returns the engine, which loads models from the files in dir, with
-// options for how audio is segmented
+// options for how audio is cut into windows, and tracing
 func New(dir string, opt ...Opt) (*Engine, error) {
-	o, err := applyOpts(opt...)
+	o, err := segmenter.Apply(opt...)
 	if err != nil {
 		return nil, err
 	}
@@ -81,11 +82,11 @@ func (*Engine) Name() string {
 // It returns ErrNotFound when the file isn't there, and ErrInternalError when
 // whisper.cpp can't load it.
 func (e *Engine) Load(ctx context.Context, model *schema.Model) (_ gowhisper.Instance, err error) {
-	ctx, endSpan := otel.StartSpan(e.opts.tracer, ctx, "whisper.Load",
+	ctx, endSpan := otel.StartSpan(e.opts.Tracer(), ctx, "whisper.Load",
 		attribute.String("arg.model", types.Stringify(model)),
 	)
 	defer func() { endSpan(err) }()
-	rel, err := file(model)
+	rel, err := internal.File(model)
 	if err != nil {
 		return nil, err
 	}
@@ -101,25 +102,4 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (_ gowhisper.Ins
 		return nil, httpresponse.ErrInternalError.Withf("whisper.cpp can't load %q", rel)
 	}
 	return &Model{ctx: handle, opts: e.opts}, nil
-}
-
-///////////////////////////////////////////////////////////////////////////////
-// PRIVATE METHODS
-
-// file returns the path of a model's file in the directory: its first file,
-// in its folder when it's pulled into the cache, named by its path, or else
-// the end of its URL
-func file(model *schema.Model) (string, error) {
-	if model == nil || len(model.Files) == 0 {
-		return "", httpresponse.ErrBadRequest.With("model has no files")
-	}
-	name := model.Files[0].Path
-	if name == "" {
-		name = path.Base(model.Files[0].URL)
-	}
-	rel := path.Join(model.Path, name)
-	if name == "" || name == "." || name == "/" || !filepath.IsLocal(rel) {
-		return "", httpresponse.ErrBadRequest.Withf("model %q has no file in the models directory", model.Id)
-	}
-	return filepath.FromSlash(rel), nil
 }

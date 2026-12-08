@@ -3,7 +3,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/mutablelogic/go-whisper.svg)](https://pkg.go.dev/github.com/mutablelogic/go-whisper)
 [![License](https://img.shields.io/badge/license-Apache-blue.svg)](LICENSE)
 
-A speech-to-text and translation server for [whisper.cpp](https://github.com/ggerganov/whisper.cpp) models, with GPU acceleration.
+A speech-to-text and translation server for [whisper.cpp](https://github.com/ggerganov/whisper.cpp) models, and NVIDIA's Parakeet through whisper.cpp's port, with GPU acceleration. Parakeet transcribes 25 European languages, which it detects: it can't be given a language, translate or diarize.
 
 ## Features
 
@@ -34,7 +34,7 @@ See the [API Reference](doc/API.md), or the OpenAPI spec the server serves at `/
 
 ## Model Support
 
-Models are in whisper.cpp's catalog, and are pulled from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp) with `POST /api/model`.
+Models are in the engines' catalogs, and are pulled from Hugging Face, [whisper.cpp's](https://huggingface.co/ggerganov/whisper.cpp) and [Parakeet's](https://huggingface.co/ggml-org/parakeet-GGUF), with `POST /api/model`.
 
 - *Transcription* is the process of converting spoken language into written text, in any language supported by the model.
 - *Translation* is the process of converting spoken language into written text in English, regardless of the original language.
@@ -46,8 +46,10 @@ Models are in whisper.cpp's catalog, and are pulled from [Hugging Face](https://
 | GGML Whisper `*-en.bin` | ✅ |  |  | ✅ |
 | GGML Whisper `*.bin` | ✅ | ✅ |  | ✅ |
 | GGML Whisper `ggml-small.en-tdrz.bin`[^1] | ✅ |  | ✅ | ✅ |
+| GGML Parakeet `ggml-parakeet-tdt-0.6b-v3-*.bin`[^2] | ✅ |  |  | ✅ |
 
 [^1]: <https://huggingface.co/akashmjn/tinydiarize-whisper.cpp>
+[^2]: NVIDIA's Parakeet TDT 0.6B v3, in 25 European languages, which it detects: a request can't set the language, and the result has none.
 
 ## Docker Deployment
 
@@ -62,8 +64,9 @@ Docker images [are available](https://github.com/orgs/mutablelogic/packages?repo
 | `--http.addr` | Listen address, or `GOWHISPER_ADDR` | `localhost:8084` |
 | `--http.prefix` | The API's path | `/api` |
 | `--[no-]whisper` | Load whisper.cpp's models | on |
-| `--whisper-vad` | Voice activity detection, which decides audio isn't speech: `none`, `quality`, `low-bitrate`, `aggressive` or `very-aggressive` | `none` |
-| `--whisper-window` | The longest audio whisper.cpp runs on at once, cut at a pause, 1s to 30m | `5m` |
+| `--[no-]parakeet` | Load Parakeet's models | on |
+| `--vad` | Voice activity detection, which decides audio isn't speech: `none`, `quality`, `low-bitrate`, `aggressive` or `very-aggressive` | `none` |
+| `--window` | The longest audio a model runs on at once, cut at a pause, 1s to 30m | `5m` |
 | `--task-retention` | How long a finished task's record is kept, or `0` to keep them | `24h` |
 | `--task-concurrency` | How many tasks, such as transcriptions, run at once; the rest are queued, in turn, or `0` for no limit | `1` |
 | `--debug` | Debug logging | |
@@ -94,7 +97,7 @@ The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make 
 ### Project Structure
 
 - The [root package](https://pkg.go.dev/github.com/mutablelogic/go-whisper) has the interfaces of engines and tasks: an engine loads a model as an instance, whose capabilities, such as `Transcriber`, tasks run on
-- `engine` has the engines: [`whisper/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/engine/whisper) loads whisper.cpp's models. The types they share are in [`schema`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/schema)
+- `engine` has the engines: [`whisper/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/engine/whisper) loads whisper.cpp's models, and [`parakeet/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/engine/parakeet) Parakeet's, with the same options. `engine/internal/segmenter` has what they share: their options, and how audio is cut into windows. The types they share are in [`schema`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/schema)
 - [`inference`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/inference) has the manager of the engines, which makes tasks, such as transcribe and translate, of requests: it loads each request's model with the engine which has it
 - [`test`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/test) has fakes for tests: an engine, a task context and a reader
 - [`model`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/model) caches models on disk, pulled from Hugging Face
@@ -126,8 +129,12 @@ flowchart LR
         Model cache`"]
         Engine["`**engine/whisper**
         Whisper engine`"]
+        Parakeet["`**engine/parakeet**
+        Parakeet engine`"]
         SysWhisper["`**sys/whisper**
         whisper.cpp`"]
+        SysParakeet["`**sys/parakeet**
+        Parakeet`"]
         GoMedia["`**go-media**
         FFmpeg decoding and segmentation`"]
     end
@@ -139,9 +146,12 @@ flowchart LR
     Inference --> Tasks
     Inference --> Cache
     Inference --> Engine
+    Inference --> Parakeet
     Cache --> HF
     Engine --> SysWhisper
     Engine --> GoMedia
+    Parakeet --> SysParakeet
+    Parakeet --> GoMedia
 ```
 
 ### Building

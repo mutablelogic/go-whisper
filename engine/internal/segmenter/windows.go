@@ -1,0 +1,132 @@
+package segmenter
+
+import (
+	"context"
+	"errors"
+	"io"
+	"time"
+
+	// Packages
+	media "github.com/mutablelogic/go-media/segmenter"
+	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
+)
+
+///////////////////////////////////////////////////////////////////////////////
+// TYPES
+
+// WindowFn is called with each window of audio, as mono samples at the
+// sample rate, which start at a time from the start of the audio. The
+// samples are only valid during the call. An error stops the audio.
+type WindowFn func(start time.Duration, samples []float32) error
+
+// runError is a WindowFn's error, which stops the segmenter
+type runError struct{ err error }
+
+// readErr reads the audio, and keeps the first error reading it, as the
+// decoder ends the audio at any error, until go-media returns it
+// (https://github.com/mutablelogic/go-media/issues/147)
+type readErr struct {
+	r   io.Reader
+	err error
+}
+
+// readSeekErr is a readErr which seeks, as the decoder seeks a file
+type readSeekErr struct {
+	*readErr
+	io.Seeker
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PUBLIC METHODS
+
+// Windows decodes the audio read from r, in any format FFmpeg can decode,
+// into mono samples at the sample rate, cuts it at pauses, and calls fn
+// with each window of the pieces between them, as the audio is read. A
+// window is at most the window option's length, and a gap of silence ends
+// it, and isn't passed to fn.
+//
+// Returns fn's error as it is, or the context's error, or ErrBadRequest
+// when the audio can't be read or decoded.
+func (o *Opts) Windows(ctx context.Context, r io.Reader, sampleRate int, fn WindowFn) error {
+	reader := &readErr{r: r}
+	var source io.Reader = reader
+	if seeker, ok := r.(io.Seeker); ok {
+		source = &readSeekErr{reader, seeker}
+	}
+	seg, err := media.NewReader(source, sampleRate, o.segmenterOpts()...)
+	if err != nil {
+		return httpresponse.ErrBadRequest.Withf("can't decode the audio: %v", err)
+	}
+	defer seg.Close()
+
+	// Join the pieces between pauses into windows
+	var window struct {
+		start   time.Duration
+		samples []float32
+	}
+	run := func() error {
+		if len(window.samples) == 0 {
+			return nil
+		}
+		defer func() { window.samples = window.samples[:0] }()
+		if err := fn(window.start, window.samples); err != nil {
+			return runError{err}
+		}
+		return nil
+	}
+	var failed bool // A window failed, so an error isn't from decoding
+	err = seg.Decode(ctx, func(s *media.Segment) (err error) {
+		defer func() { failed = err != nil }()
+		silence := s.Class == media.ClassSilence
+		switch {
+		case silence && (len(window.samples) == 0 || s.Duration >= o.gap):
+			return run()
+		case !silence && s.Start+s.Duration-window.start > o.window:
+			if err := run(); err != nil {
+				return err
+			}
+		}
+		if len(window.samples) == 0 {
+			window.start = s.Start
+		}
+		// The samples are only valid during the callback
+		window.samples = append(window.samples, s.Samples...)
+		return nil
+	})
+	switch {
+	case reader.err != nil && !failed && ctx.Err() == nil:
+		// The decoder ends the audio when it can't be read
+		return httpresponse.ErrBadRequest.Withf("can't read the audio: %w", reader.err)
+	case err == nil || errors.Is(err, io.EOF):
+		err = run()
+	case !failed && ctx.Err() == nil:
+		return httpresponse.ErrBadRequest.Withf("can't decode the audio: %w", err)
+	}
+
+	// Return fn's error as it is, even io.EOF
+	var fnErr runError
+	switch {
+	case errors.As(err, &fnErr):
+		return fnErr.err
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, io.EOF):
+		return nil
+	default:
+		return err
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+func (e runError) Error() string { return e.err.Error() }
+
+// Read reads the audio, and keeps the first error other than io.EOF
+func (r *readErr) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && r.err == nil {
+		r.err = err
+	}
+	return n, err
+}

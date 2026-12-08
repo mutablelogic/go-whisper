@@ -260,11 +260,11 @@ func Test_Transcribe_008(t *testing.T) {
 func Test_Transcribe_009(t *testing.T) {
 	// A transcribe task runs with the model the request names
 	assert := assert.New(t)
-	engine, err := whisper.New(modelDir(t, modelTiny))
+	e, err := whisper.New(modelDir(t, modelTiny))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(engine))
+	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(e))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -298,11 +298,11 @@ func Test_Transcribe_009(t *testing.T) {
 // load returns a model, downloaded when it isn't there, unloaded after the test
 func load(t *testing.T, name string, opt ...whisper.Opt) gowhisper.Instance {
 	t.Helper()
-	engine, err := whisper.New(modelDir(t, name), opt...)
+	e, err := whisper.New(modelDir(t, name), opt...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := engine.Load(context.Background(), fileModel(name))
+	model, err := e.Load(context.Background(), fileModel(name))
 	if err != nil {
 		t.Fatal(err)
 	}
