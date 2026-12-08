@@ -49,6 +49,13 @@ type ModelList struct {
 	Body  []*Model `json:"body,omitempty"`
 }
 
+// ModelPullRequest is a request to pull a model into the cache, and to
+// load it when it's kept alive
+type ModelPullRequest struct {
+	Model     string        `json:"model" help:"Model id"`
+	KeepAlive time.Duration `json:"keep_alive,omitempty" help:"How long the model is kept loaded after it's used, in nanoseconds, or zero not to load it"`
+}
+
 // ModelWithStatus is a model, and whether it's loaded
 type ModelWithStatus struct {
 	Model
@@ -82,6 +89,10 @@ const (
 
 func (m *Model) String() string {
 	return types.Stringify(*m)
+}
+
+func (r ModelPullRequest) String() string {
+	return types.Stringify(r)
 }
 
 func (m ModelWithStatus) String() string {
