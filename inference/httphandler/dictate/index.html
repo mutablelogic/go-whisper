@@ -31,7 +31,7 @@
 <h1>Dictation</h1>
 <fieldset>
   <label for="server">Server</label>
-  <input id="server" value="http://localhost:8084/api">
+  <input id="server">
   <label for="model">Model</label>
   <select id="model"></select>
   <label for="task">Task</label>
@@ -205,6 +205,8 @@ function finish() {
 $('start').onclick = start;
 $('stop').onclick = stop;
 $('server').onchange = $('task').onchange = models;
+// The API of the server which serves the page, at /api beside it
+$('server').value = new URL('../api', location.href).href;
 models();
 </script>
 </body>

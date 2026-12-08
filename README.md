@@ -75,6 +75,8 @@ Docker images [are available](https://github.com/orgs/mutablelogic/packages?repo
 
 Use `gowhisper run --help` for the rest.
 
+To try live transcription, open `/dictate/` on the server, such as http://localhost:8084/dictate/, and allow the microphone. The page is temporary, until there's a frontend.
+
 ## Command Line Client
 
 The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make gowhisper-client` builds a client-only binary without cgo.

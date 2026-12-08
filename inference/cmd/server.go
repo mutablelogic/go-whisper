@@ -19,6 +19,7 @@ import (
 	whisper "github.com/mutablelogic/go-whisper/engine/whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
 	httphandler "github.com/mutablelogic/go-whisper/inference/httphandler"
+	dictate "github.com/mutablelogic/go-whisper/inference/httphandler/dictate"
 	task "github.com/mutablelogic/go-whisper/task"
 	errgroup "golang.org/x/sync/errgroup"
 )
@@ -100,7 +101,11 @@ func (flags *Flags) WithInferenceManager(ctx server.Cmd, runner *cmd.RunServer, 
 	if runner != nil {
 		runner.Register(func(router *httprouter.Router) error {
 			ctx.Logger().DebugContext(ctx.Context(), "registering inference handlers")
-			return httphandler.RegisterHandlers(ctx.Context(), manager, router)
+			if err := httphandler.RegisterHandlers(ctx.Context(), manager, router); err != nil {
+				return err
+			}
+			// A page to try live transcription, until there's a frontend
+			return router.RegisterFS("/dictate", dictate.FS, true, nil)
 		})
 	}
 
