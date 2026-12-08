@@ -35,7 +35,7 @@ type Manager struct {
 	keepAlive map[string]time.Duration // How long models are kept loaded after they're used, by engine and model id
 	deleting  map[string]bool          // Models which aren't loaded while they're deleted, by engine and model id
 	closed    bool
-	running atomic.Bool // While Run runs
+	running   atomic.Bool // While Run runs
 }
 
 // loaded is a model which is loaded, or loading until ready is closed
