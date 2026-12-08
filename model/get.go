@@ -24,7 +24,15 @@ func (m *Manager) GetModel(ctx context.Context, id string) (_ *schema.Manifest, 
 		attribute.String("arg.id", id),
 	)
 	defer func() { endSpan(err) }()
+	return m.find(ctx, id)
+}
 
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+// find returns the manifest of a model which is pulled, or ErrNotFound, or
+// ErrConflict when more than one repository has a model with the id
+func (m *Manager) find(ctx context.Context, id string) (*schema.Manifest, error) {
 	if !validId(id) {
 		return nil, httpresponse.ErrBadRequest.Withf("model id %q isn't a folder name", id)
 	}
@@ -61,9 +69,6 @@ func (m *Manager) GetModel(ctx context.Context, id string) (_ *schema.Manifest, 
 	}
 	return result, nil
 }
-
-///////////////////////////////////////////////////////////////////////////////
-// PRIVATE METHODS
 
 // validId returns true when a model's id is a folder name
 func validId(id string) bool {
