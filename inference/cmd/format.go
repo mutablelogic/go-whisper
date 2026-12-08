@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode"
 
 	// Packages
 	subtitle "github.com/mutablelogic/go-metadata/pkg/subtitle"
@@ -27,12 +28,13 @@ type segmentPrinter struct {
 	w io.Writer
 }
 
-// textPrinter prints the text of the segments, a paragraph for each
-// speaker
+// textPrinter prints the text of the segments, as it is, a paragraph for
+// each speaker
 type textPrinter struct {
 	w       io.Writer
-	started bool // A segment's text was printed
-	turn    bool // The speaker changed after the last segment
+	started bool   // A segment's text was printed
+	turn    bool   // The speaker changed after the last segment
+	space   string // The whitespace the last segment ended with
 }
 
 // subtitlePrinter prints the segments as subtitles, whose cues are segments
@@ -41,6 +43,7 @@ type textPrinter struct {
 type subtitlePrinter struct {
 	w      *subtitle.Writer
 	joiner *subtitle.Joiner
+	escape bool // The text is escaped, as WebVTT's text is markup
 	added  bool // A segment was added to the joiner
 	turn   bool // The speaker changed, so the next cue starts with turnMark
 }
@@ -51,6 +54,10 @@ type subtitlePrinter struct {
 // turnMark starts a cue whose speaker isn't the last one's, as captions
 // mark a new speaker who isn't named
 const turnMark = ">> "
+
+// vttEscape escapes text as WebVTT's, whose cues' text is markup. SubRip
+// has no escapes which players agree on, so its text isn't escaped.
+var vttEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 ///////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
@@ -68,7 +75,7 @@ func newPrinter(w io.Writer, format string) (printer, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &subtitlePrinter{w: writer, joiner: subtitle.NewJoiner(writer)}, nil
+		return &subtitlePrinter{w: writer, joiner: subtitle.NewJoiner(writer), escape: format == string(subtitle.VTT)}, nil
 	default:
 		return nil, httpresponse.ErrBadRequest.Withf("invalid format %q", format)
 	}
@@ -86,22 +93,27 @@ func (p *segmentPrinter) Close() error {
 	return nil
 }
 
-// Segment prints the segment's text, after a space, or a blank line when
-// the speaker changed before it
+// Segment prints the segment's text as it is, as the transcription's text
+// is the segments' put together, or after a blank line when the speaker
+// changed before it. A paragraph's text is trimmed: the whitespace a
+// segment ends with is printed before the next one's text, in the same
+// paragraph.
 func (p *textPrinter) Segment(s *schema.Segment) error {
-	text := strings.Join(strings.Fields(s.Text), " ")
-	if text != "" {
-		separator := ""
+	if strings.TrimSpace(s.Text) != "" {
+		text := s.Text
 		switch {
-		case p.started && p.turn:
-			separator = "\n\n"
-		case p.started:
-			separator = " "
+		case !p.started:
+			text = strings.TrimLeftFunc(text, unicode.IsSpace)
+		case p.turn:
+			text = "\n\n" + strings.TrimLeftFunc(text, unicode.IsSpace)
+		default:
+			text = p.space + text
 		}
-		if _, err := fmt.Fprint(p.w, separator+text); err != nil {
+		trimmed := strings.TrimRightFunc(text, unicode.IsSpace)
+		if _, err := fmt.Fprint(p.w, trimmed); err != nil {
 			return err
 		}
-		p.started, p.turn = true, false
+		p.started, p.turn, p.space = true, false, text[len(trimmed):]
 	}
 	p.turn = p.turn || s.SpeakerTurn
 	return nil
@@ -121,10 +133,13 @@ func (p *textPrinter) Close() error {
 // changes, but not who speaks, so the next cue starts with turnMark, rather
 // than a speaker.
 func (p *subtitlePrinter) Segment(s *schema.Segment) error {
-	cue := subtitle.Cue{Start: time.Duration(s.Start), End: time.Duration(s.End), Text: strings.TrimSpace(s.Text)}
-	if cue.Text != "" {
+	cue := subtitle.Cue{Start: time.Duration(s.Start), End: time.Duration(s.End), Text: s.Text}
+	if p.escape {
+		cue.Text = vttEscape.Replace(cue.Text)
+	}
+	if strings.TrimSpace(cue.Text) != "" {
 		if !p.added && p.turn {
-			cue.Text = turnMark + cue.Text
+			cue.Text = turnMark + strings.TrimLeftFunc(cue.Text, unicode.IsSpace)
 		}
 		if err := p.joiner.Add(&cue); err != nil {
 			return err

@@ -1,14 +1,23 @@
 package cmd
 
 import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	// Packages
+	client "github.com/mutablelogic/go-client"
+	server "github.com/mutablelogic/go-server"
+	httpclient "github.com/mutablelogic/go-whisper/httpclient"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
+	trace "go.opentelemetry.io/otel/trace"
 )
 
 // print returns the segments printed in the format
@@ -42,6 +51,16 @@ func Test_Format_001(t *testing.T) {
 	assert.Equal("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello there.\n\n00:00:02.500 --> 00:00:03.000\n>> Hi!\n\n", print(t, "vtt", segments...))
 }
 
+func Test_Format_003(t *testing.T) {
+	// Text is printed as it is, with the segments' own spaces, or none,
+	// trimmed at a paragraph's edges, and WebVTT's text is escaped
+	assert := assert.New(t)
+	assert.Equal("你好世界\n", print(t, "text", seg(0, 1, "你好", false), seg(1, 2, "世界", false)))
+	assert.Equal("Hello!  Bye.\n\nHi\n", print(t, "text", seg(0, 1, " Hello", false), seg(1, 2, "!  ", false), seg(2, 3, "Bye. ", true), seg(3, 4, " Hi ", false)))
+	assert.Equal("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nstd::vector&lt;int&gt; &amp; more\n\n", print(t, "vtt", seg(0, 1, " std::vector<int> & more", false)))
+	assert.Equal("1\n00:00:00,000 --> 00:00:01,000\nstd::vector<int> & more\n\n", print(t, "srt", seg(0, 1, " std::vector<int> & more", false)))
+}
+
 func Test_Format_002(t *testing.T) {
 	// Without segments, or with a turn first, and a format which isn't one
 	assert := assert.New(t)
@@ -52,3 +71,32 @@ func Test_Format_002(t *testing.T) {
 	_, err := newPrinter(&strings.Builder{}, "ass")
 	assert.Error(err)
 }
+
+func Test_Format_004(t *testing.T) {
+	// When the transcription fails, the segments which arrived are printed,
+	// and the error is returned
+	assert := assert.New(t)
+	var b strings.Builder
+	previous := stdout
+	stdout = &b
+	t.Cleanup(func() { stdout = previous })
+	cmd := TranslateCmd{Path: filepath.Join(t.TempDir(), "audio"), Format: "srt"}
+	require.NoError(t, os.WriteFile(cmd.Path, nil, 0o644))
+	failed := errors.New("failed")
+	err := cmd.run(fakeCmd{}, "test", func(_ context.Context, _ *httpclient.Client, _ io.Reader, fn httpclient.SegmentFn) (*schema.Transcription, error) {
+		require.NoError(t, fn(seg(0, 1, " Hello", false)))
+		return nil, failed
+	})
+	assert.ErrorIs(err, failed)
+	assert.Equal("1\n00:00:00,000 --> 00:00:01,000\nHello\n\n", b.String())
+}
+
+// fakeCmd is a command with a client endpoint, which isn't called
+type fakeCmd struct{ server.Cmd }
+
+func (fakeCmd) ClientEndpoint() (string, []client.ClientOpt, error) {
+	return "http://localhost/api", nil, nil
+}
+func (fakeCmd) Context() context.Context { return context.Background() }
+func (fakeCmd) Tracer() trace.Tracer     { return nil }
+func (fakeCmd) IsDebug() bool            { return false }

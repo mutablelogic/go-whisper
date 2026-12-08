@@ -96,6 +96,10 @@ func (cmd *TranslateCmd) run(ctx server.Cmd, span string, fn func(context.Contex
 		}
 		result, err := fn(ctx, client, r, segment)
 		if err != nil {
+			// The segments which arrived are printed, with the error
+			if p != nil {
+				_ = p.Close()
+			}
 			return err
 		} else if debug {
 			_, err = fmt.Fprintln(stdout, result)
