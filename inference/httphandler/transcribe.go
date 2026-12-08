@@ -34,20 +34,23 @@ type transcription struct {
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
-func transcriptionHandlers(manager *inference.Manager, router *httprouter.Router, documentation *openapi.MarkdownDoc) error {
+func transcriptionHandlers(ctx context.Context, manager *inference.Manager, router *httprouter.Router, documentation *openapi.MarkdownDoc) error {
 	return errors.Join(
-		transcriptionHandler(manager, router, documentation, schema.CapabilityTranscribe, "Transcribe", jsonschema.MustFor[schema.TranscribeRequest]()),
-		transcriptionHandler(manager, router, documentation, schema.CapabilityTranslate, "Translate", jsonschema.MustFor[schema.TranslateRequest]()),
+		transcriptionHandler(ctx, manager, router, documentation, schema.CapabilityTranscribe, "Transcribe", jsonschema.MustFor[schema.TranscribeRequest]()),
+		transcriptionHandler(ctx, manager, router, documentation, schema.CapabilityTranslate, "Translate", jsonschema.MustFor[schema.TranslateRequest]()),
 	)
 }
 
-func transcriptionHandler(manager *inference.Manager, router *httprouter.Router, documentation *openapi.MarkdownDoc, kind schema.Capability, summary string, request *jsonschema.Schema) error {
+func transcriptionHandler(ctx context.Context, manager *inference.Manager, router *httprouter.Router, documentation *openapi.MarkdownDoc, kind schema.Capability, summary string, request *jsonschema.Schema) error {
 	path := string(kind)
 	return router.Register(path, nil, func(item httprequest.PathItem) {
 		item.Tag("Transcription")
 
 		// POST
 		item.Post(func(w http.ResponseWriter, r *http.Request) {
+			// The audio is uploaded for as long as it takes, unless the
+			// server stops
+			defer uploadDeadlines(ctx, w)()
 			fullDuplex(w)
 			if err := startBody(r); err != nil {
 				httpError(w, err)
@@ -61,7 +64,6 @@ func transcriptionHandler(manager *inference.Manager, router *httprouter.Router,
 			if stream != nil {
 				defer stream.Close()
 			}
-			noDeadlines(w)
 
 			// The audio is the request's body, or the file in its form, with
 			// the request's values in the query, or the form before the file

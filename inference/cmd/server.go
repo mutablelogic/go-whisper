@@ -98,7 +98,7 @@ func (flags *Flags) WithInferenceManager(ctx server.Cmd, runner *cmd.RunServer, 
 	if runner != nil {
 		runner.Register(func(router *httprouter.Router) error {
 			ctx.Logger().DebugContext(ctx.Context(), "registering inference handlers")
-			return httphandler.RegisterHandlers(manager, router)
+			return httphandler.RegisterHandlers(ctx.Context(), manager, router)
 		})
 	}
 

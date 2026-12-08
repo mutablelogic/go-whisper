@@ -5,6 +5,7 @@ package httphandler
 
 import (
 	"bufio"
+	"context"
 	_ "embed"
 	"errors"
 	"io"
@@ -30,9 +31,12 @@ var readme []byte
 // LIFECYCLE
 
 // RegisterHandlers registers the HTTP handlers for the models and
-// transcriptions of the manager with the router
-func RegisterHandlers(manager *inference.Manager, router *httprouter.Router) error {
-	if manager == nil || router == nil {
+// transcriptions of the manager with the router. When the context is
+// cancelled, as the server stops, uploads which are still being read are
+// interrupted, so their tasks finish: the server doesn't close their
+// connections.
+func RegisterHandlers(ctx context.Context, manager *inference.Manager, router *httprouter.Router) error {
+	if ctx == nil || manager == nil || router == nil {
 		return httpresponse.ErrBadRequest.With("no manager or router")
 	}
 	var documentation = openapi.ParseMarkdown(readme)
@@ -41,7 +45,7 @@ func RegisterHandlers(manager *inference.Manager, router *httprouter.Router) err
 	router.Spec().AddTagGroup("Inference", "Model", "Transcription")
 	return errors.Join(
 		modelHandlers(manager, router, documentation),
-		transcriptionHandlers(manager, router, documentation),
+		transcriptionHandlers(ctx, manager, router, documentation),
 	)
 }
 
@@ -100,6 +104,18 @@ func noDeadlines(w http.ResponseWriter) {
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Time{})
 	_ = rc.SetWriteDeadline(time.Time{})
+}
+
+// uploadDeadlines clears the response's read and write deadlines, for an
+// upload which takes longer than the server's timeouts, and expires the
+// read deadline when the context is cancelled, so a read of a stalled
+// upload returns. Call the function it returns when the request is done.
+func uploadDeadlines(ctx context.Context, w http.ResponseWriter) func() bool {
+	noDeadlines(w)
+	rc := http.NewResponseController(w)
+	return context.AfterFunc(ctx, func() {
+		_ = rc.SetReadDeadline(time.Now())
+	})
 }
 
 // fullDuplex lets the response be written while the request's body is read,

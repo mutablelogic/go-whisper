@@ -23,7 +23,7 @@ docker run -d --name whisper-server -v whisper:/data -p 8081:8081 \
   ghcr.io/mutablelogic/go-whisper run
 
 # Pull a model, and keep it loaded for an hour after each use
-curl -X POST localhost:8081/api/model -d '{"model":"ggml-medium-q5_0","keep_alive":3600000000000}'
+curl -X POST localhost:8081/api/model -H 'Content-Type: application/json' -d '{"model":"ggml-medium-q5_0","keep_alive":3600000000000}'
 
 # Transcribe, or stream the segments as they're transcribed
 curl --data-binary @your-audio.wav 'localhost:8081/api/transcribe?model=ggml-medium-q5_0'
