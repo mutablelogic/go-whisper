@@ -38,8 +38,8 @@ func Test_Format_001(t *testing.T) {
 
 	assert.Equal("[00:00.000 --> 00:01.000] Hello\n[00:01.000 --> 00:02.000] there. [speaker turn]\n[00:02.000 --> 00:02.500] \n[00:02.500 --> 00:03.000] Hi!\n", print(t, "segments", segments...))
 	assert.Equal("Hello there.\n\nHi!\n", print(t, "text", segments...))
-	assert.Equal("1\n00:00:00,000 --> 00:00:02,000\nHello there.\n\n2\n00:00:02,500 --> 00:00:03,000\nHi!\n\n", print(t, "srt", segments...))
-	assert.Equal("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello there.\n\n00:00:02.500 --> 00:00:03.000\nHi!\n\n", print(t, "vtt", segments...))
+	assert.Equal("1\n00:00:00,000 --> 00:00:02,000\nHello there.\n\n2\n00:00:02,500 --> 00:00:03,000\n>> Hi!\n\n", print(t, "srt", segments...))
+	assert.Equal("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello there.\n\n00:00:02.500 --> 00:00:03.000\n>> Hi!\n\n", print(t, "vtt", segments...))
 }
 
 func Test_Format_002(t *testing.T) {

@@ -28,7 +28,7 @@ type TranslateCmd struct {
 	Language    string   `name:"language" help:"Language of the audio (two-letter code), which is detected when it isn't given."`
 	Prompt      string   `name:"prompt" help:"Text to guide the model's style, such as names."`
 	Temperature *float64 `name:"temperature" help:"Sampling temperature (0-1)."`
-	Format      string   `name:"format" enum:"segments,text,srt,vtt" default:"segments" help:"Print each segment with its times, or the text, or subtitles, in SRT or WebVTT format, whose cues are segments joined to be read, ending where the speaker changes (${enum})."`
+	Format      string   `name:"format" enum:"segments,text,srt,vtt" default:"segments" help:"Print each segment with its times, or the text, or subtitles, in SRT or WebVTT format, whose cues are segments joined to be read, ending where the speaker changes, and a new speaker's cue starting with >> (${enum})."`
 }
 
 type TranscribeCmd struct {

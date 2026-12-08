@@ -36,12 +36,21 @@ type textPrinter struct {
 }
 
 // subtitlePrinter prints the segments as subtitles, whose cues are segments
-// joined to be read, which end where the speaker changes
+// joined to be read, which end where the speaker changes, and the next
+// starts with the mark of a new speaker
 type subtitlePrinter struct {
 	w      *subtitle.Writer
 	joiner *subtitle.Joiner
 	added  bool // A segment was added to the joiner
+	turn   bool // The speaker changed, so the next cue starts with turnMark
 }
+
+///////////////////////////////////////////////////////////////////////////////
+// GLOBALS
+
+// turnMark starts a cue whose speaker isn't the last one's, as captions
+// mark a new speaker who isn't named
+const turnMark = ">> "
 
 ///////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
@@ -109,19 +118,25 @@ func (p *textPrinter) Close() error {
 
 // Segment adds the segment to the cue being joined, and ends the cue when
 // the speaker changes after it. whisper.cpp marks where the speaker
-// changes, but not who speaks, so the cues have no speaker.
+// changes, but not who speaks, so the next cue starts with turnMark, rather
+// than a speaker.
 func (p *subtitlePrinter) Segment(s *schema.Segment) error {
-	cue := subtitle.Cue{Start: time.Duration(s.Start), End: time.Duration(s.End), Text: s.Text}
-	if err := p.joiner.Add(&cue); err != nil {
-		return err
+	cue := subtitle.Cue{Start: time.Duration(s.Start), End: time.Duration(s.End), Text: strings.TrimSpace(s.Text)}
+	if cue.Text != "" {
+		if !p.added && p.turn {
+			cue.Text = turnMark + cue.Text
+		}
+		if err := p.joiner.Add(&cue); err != nil {
+			return err
+		}
+		p.added = true
 	}
-	p.added = p.added || strings.TrimSpace(s.Text) != ""
 	if s.SpeakerTurn && p.added {
 		// Closing the joiner writes its cue, and a new one joins the next
 		if err := p.joiner.Close(); err != nil {
 			return err
 		}
-		p.joiner, p.added = subtitle.NewJoiner(p.w), false
+		p.joiner, p.added, p.turn = subtitle.NewJoiner(p.w), false, true
 	}
 	return nil
 }
