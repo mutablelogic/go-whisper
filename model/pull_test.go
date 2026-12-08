@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -147,6 +148,76 @@ func Test_Pull_005(t *testing.T) {
 	assert.ErrorIs(err, context.Canceled)
 }
 
+func Test_Pull_006(t *testing.T) {
+	// A pull which is interrupted keeps the partial file, and the next pull
+	// resumes it
+	assert := assert.New(t)
+	hub := newHub(t)
+	content := strings.Repeat("0123456789", 100)
+	hub.add("owner/repo/a.bin", content, true)
+	hub.abort["owner/repo/a.bin"] = 300 // Before the hub serves anything
+	manager, dir := newManager(t, hub)
+	folder := filepath.Join(dir, "owner", "repo", "one")
+	m := &schema.Model{Id: "one", Files: []string{"hf://owner/repo/a.bin"}}
+
+	_, err := manager.PullModel(context.Background(), m, nil)
+	assert.Error(err)
+	if info, err := os.Stat(filepath.Join(folder, ".a.bin.part")); assert.NoError(err) {
+		assert.Equal(int64(300), info.Size())
+	}
+
+	var progress [][2]uint64
+	manifest, err := manager.PullModel(context.Background(), m, func(current, total uint64) {
+		progress = append(progress, [2]uint64{current, total})
+	})
+	if assert.NoError(err) {
+		assert.Equal(sum(content), manifest.Files[0].SHA256)
+		assert.Equal(1000, hub.bytes("owner/repo/a.bin"))
+		assert.Equal([2]uint64{1000, 1000}, progress[len(progress)-1])
+	}
+	assert.Equal([]string{"a.bin", "manifest.json"}, files(t, folder))
+}
+
+func Test_Pull_007(t *testing.T) {
+	// A partial file starts again when the server doesn't resume it, isn't
+	// pulled again when it's complete, and is removed when it isn't what
+	// the repository says
+	assert := assert.New(t)
+	hub := newHub(t)
+	content := strings.Repeat("0123456789", 100)
+	hub.add("owner/repo/a.bin", content, true)
+	manager, dir := newManager(t, hub)
+	folder := filepath.Join(dir, "owner", "repo", "one")
+	part := filepath.Join(folder, ".a.bin.part")
+	m := &schema.Model{Id: "one", Files: []string{"hf://owner/repo/a.bin"}}
+	pull := func(partial string) error {
+		assert.NoError(os.RemoveAll(folder))
+		assert.NoError(os.MkdirAll(folder, 0o755))
+		assert.NoError(os.WriteFile(part, []byte(partial), 0o644))
+		_, err := manager.PullModel(context.Background(), m, nil)
+		return err
+	}
+
+	// The server sends the whole file
+	hub.ranges(false)
+	assert.NoError(pull(content[:500]))
+	assert.Equal(1000, hub.bytes("owner/repo/a.bin"))
+	hub.ranges(true)
+
+	// The partial file is complete, or too long
+	gets := hub.gets()
+	assert.NoError(pull(content))
+	assert.Equal(gets, hub.gets())
+	assert.NoError(pull(content + "more"))
+	assert.Equal([]string{"a.bin", "manifest.json"}, files(t, folder))
+
+	// The partial file is wrong, so it's removed and the next pull works
+	assert.ErrorIs(pull("xxxxx"), httpresponse.ErrGatewayError)
+	assert.Empty(files(t, folder))
+	_, err := manager.PullModel(context.Background(), m, nil)
+	assert.NoError(err)
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
@@ -158,11 +229,14 @@ type hub struct {
 	large     map[string]bool
 	corrupted map[string]bool
 	get       map[string]int
+	served    map[string]int // Bytes served
+	abort     map[string]int // Aborts the next download after this many bytes
+	noRange   bool           // Ignores ranges
 	url       string
 }
 
 func newHub(t *testing.T) *hub {
-	h := &hub{content: map[string]string{}, large: map[string]bool{}, corrupted: map[string]bool{}, get: map[string]int{}}
+	h := &hub{content: map[string]string{}, large: map[string]bool{}, corrupted: map[string]bool{}, get: map[string]int{}, served: map[string]int{}, abort: map[string]int{}}
 	server := httptest.NewServer(h)
 	t.Cleanup(server.Close)
 	h.url = server.URL
@@ -221,13 +295,52 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *hub) serve(w http.ResponseWriter, r *http.Request, path string) {
-	if r.Method == http.MethodGet {
-		h.get[path]++
+	content := h.content[path]
+	if r.Method != http.MethodGet {
+		w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+		return
 	}
-	w.Header().Set("Content-Length", strconv.Itoa(len(h.content[path])))
-	if r.Method == http.MethodGet {
-		w.Write([]byte(h.content[path]))
+	h.get[path]++
+
+	// A range from an offset to the end
+	if from, ok := strings.CutPrefix(r.Header.Get("Range"), "bytes="); ok && !h.noRange {
+		offset, _ := strconv.Atoi(strings.TrimSuffix(from, "-"))
+		if offset >= len(content) {
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", offset, len(content)-1, len(content)))
+		w.Header().Set("Content-Length", strconv.Itoa(len(content)-offset))
+		w.WriteHeader(http.StatusPartialContent)
+		content = content[offset:]
+	} else {
+		w.Header().Set("Content-Length", strconv.Itoa(len(content)))
 	}
+
+	// The connection drops part of the way through
+	if n, exists := h.abort[path]; exists {
+		delete(h.abort, path)
+		w.Write([]byte(content[:n]))
+		h.served[path] += n
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}
+	w.Write([]byte(content))
+	h.served[path] += len(content)
+}
+
+// ranges sets whether the hub sends ranges
+func (h *hub) ranges(v bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.noRange = !v
+}
+
+// bytes returns how many bytes of a file were served
+func (h *hub) bytes(path string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.served[path]
 }
 
 // newManager returns a manager which pulls from the hub, and its directory

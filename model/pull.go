@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net/http"
 	"net/url"
@@ -229,7 +230,7 @@ func (m *Manager) pull(ctx context.Context, dir string, src *source, progress *p
 
 	// A file pulled before isn't pulled again
 	if info, err := os.Stat(dest); err == nil && info.Mode().IsRegular() && src.size > 0 && uint64(info.Size()) == src.size {
-		if sum, err := hash(dest); err != nil {
+		if sum, err := hashFile(dest); err != nil {
 			return nil, err
 		} else if src.sha256 == "" || sum == src.sha256 {
 			file.Size, file.SHA256 = src.size, sum
@@ -238,43 +239,99 @@ func (m *Manager) pull(ctx context.Context, dir string, src *source, progress *p
 		}
 	}
 
-	// Pull into a temporary file, which is renamed when it's complete
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.resolve(src), nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := m.client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if err := status(resp, src); err != nil {
-		return nil, err
-	}
+	// Pull into a partial file, which is renamed when it's complete. A
+	// partial file left by an interrupted pull is resumed.
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return nil, err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(dest), ".pull-*")
+	part := filepath.Join(filepath.Dir(dest), "."+filepath.Base(dest)+".part")
+	f, err := os.OpenFile(part, os.O_RDWR|os.O_CREATE, 0o644)
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(tmp.Name())
+	defer f.Close()
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(tmp, h, progress), resp.Body)
-	if err := errors.Join(err, tmp.Close()); err != nil {
+	offset, err := io.Copy(h, f)
+	if err != nil {
 		return nil, err
 	}
-	file.Size, file.SHA256 = uint64(n), hex.EncodeToString(h.Sum(nil))
+	if src.size > 0 && uint64(offset) > src.size {
+		if offset, err = restart(f, h); err != nil {
+			return nil, err
+		}
+	}
+	progress.add(uint64(offset))
+	if src.size == 0 || uint64(offset) < src.size {
+		n, err := m.get(ctx, src, f, h, offset, progress)
+		if err != nil {
+			return nil, err
+		}
+		offset = n
+	}
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+
+	// Check the file is what the repository says, or start again next time
+	file.Size, file.SHA256 = uint64(offset), hex.EncodeToString(h.Sum(nil))
 	if src.size > 0 && file.Size != src.size {
-		return nil, httpresponse.ErrGatewayError.Withf("%q is %d bytes, not %d", src.url, file.Size, src.size)
+		return nil, errors.Join(httpresponse.ErrGatewayError.Withf("%q is %d bytes, not %d", src.url, file.Size, src.size), os.Remove(part))
 	}
 	if src.sha256 != "" && file.SHA256 != src.sha256 {
-		return nil, httpresponse.ErrGatewayError.Withf("%q has sha256 %s, not %s", src.url, file.SHA256, src.sha256)
+		return nil, errors.Join(httpresponse.ErrGatewayError.Withf("%q has sha256 %s, not %s", src.url, file.SHA256, src.sha256), os.Remove(part))
 	}
-	if err := os.Rename(tmp.Name(), dest); err != nil {
+	if err := os.Rename(part, dest); err != nil {
 		return nil, err
 	}
 	return file, nil
+}
+
+// get appends a file to the partial file, which has offset bytes already,
+// and returns its size. It starts again when the server doesn't resume.
+func (m *Manager) get(ctx context.Context, src *source, f *os.File, h hash.Hash, offset int64, progress *progress) (int64, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.resolve(src), nil)
+	if err != nil {
+		return 0, err
+	}
+	if offset > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+	}
+	resp, err := m.client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	switch {
+	case offset > 0 && resp.StatusCode == http.StatusRequestedRangeNotSatisfiable:
+		// The partial file is the whole file
+		return offset, nil
+	case offset > 0 && resp.StatusCode == http.StatusPartialContent:
+		if !strings.HasPrefix(resp.Header.Get("Content-Range"), fmt.Sprintf("bytes %d-", offset)) {
+			return 0, httpresponse.ErrGatewayError.Withf("%q resumed from the wrong place: %q", src.url, resp.Header.Get("Content-Range"))
+		}
+	case resp.StatusCode == http.StatusOK:
+		progress.sub(uint64(offset))
+		if offset, err = restart(f, h); err != nil {
+			return 0, err
+		}
+	default:
+		if err := status(resp, src); err != nil {
+			return 0, err
+		}
+		return 0, httpresponse.ErrGatewayError.Withf("%q: %s", src.url, resp.Status)
+	}
+	n, err := io.Copy(io.MultiWriter(f, h, progress), resp.Body)
+	return offset + n, err
+}
+
+// restart empties a partial file, and resets its hash
+func restart(f *os.File, h hash.Hash) (int64, error) {
+	h.Reset()
+	if err := f.Truncate(0); err != nil {
+		return 0, err
+	}
+	_, err := f.Seek(0, io.SeekStart)
+	return 0, err
 }
 
 // status returns an error unless a response is a success or a redirect
@@ -291,8 +348,8 @@ func status(resp *http.Response, src *source) error {
 	}
 }
 
-// hash returns the sha256 of a file
-func hash(path string) (string, error) {
+// hashFile returns the sha256 of a file
+func hashFile(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err

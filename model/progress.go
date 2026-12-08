@@ -40,6 +40,11 @@ func (p *progress) add(n uint64) {
 	}
 }
 
+// sub uncounts bytes, when a file starts again
+func (p *progress) sub(n uint64) {
+	p.current -= min(n, p.current)
+}
+
 // done reports the bytes pulled
 func (p *progress) done() {
 	if p.fn != nil {
