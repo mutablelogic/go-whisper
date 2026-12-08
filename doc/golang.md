@@ -6,7 +6,7 @@ and they can be linked from your Go project (run `make libs` in the repository)
 * An **engine** contains a list of models and allows you to use them;
 * A **task manager** runs tasks, and keeps their records in a store, such as a directory of JSON files;
 * An **inference manager** can include one more more engines with the `WithEngine` option, and runs its tasks with the task manager;
-* You ask the inference manager to transcribe or translate: it starts a **task** and returns its record.
+* You ask the inference manager to transcribe or translate: it starts a **task** and returns it.
 
 Some details, like how models are loaded, cached and unloaded are handled by the manager and engines.
 
@@ -70,7 +70,7 @@ func main() {
  defer r.Close()
  req := schema.TranscribeRequest{}
  req.Model = "ggml-tiny.en"
- record, err := manager.Transcribe(context.Background(), r, req, func(s *schema.Segment) error {
+ task, err := manager.Transcribe(context.Background(), r, req, func(s *schema.Segment) error {
   fmt.Println(time.Duration(s.Start), time.Duration(s.End), s.Text)
   return nil
  })
@@ -79,11 +79,11 @@ func main() {
  }
 
  // Wait for it to finish, before the reader is closed
- record, err = tasks.Wait(context.Background(), record.Id)
+ task, err = tasks.Wait(context.Background(), task.Id)
  if err != nil {
   log.Fatal(err)
  }
- fmt.Println(record.State, record.Error)
+ fmt.Println(task.State, task.Error)
 }
 ```
 
@@ -101,6 +101,6 @@ done
 * **Translating:** `manager.Translate` translates into English, with a multilingual model such as `ggml-tiny`. `.en` models don't translate.
 * **Diarizing:** set `req.Diarize` with a model which diarizes, such as `ggml-small.en-tdrz`. Segments then mark speaker turns.
 * **Segmenting:** the engine cuts audio at pauses into windows of up to 30 seconds, and skips silence. `whisper.WithWindow`, `whisper.WithSilence` and `whisper.WithVAD` change how.
-* **Tasks:** a task starts as soon as it's added. Its record has its request, state, progress (the end of the last segment, in milliseconds) and any error, but not its output: segments go to the function you pass. `tasks.Get`, `List`, `Wait`, `Cancel` and `Delete` use its id. The task reads the reader, but doesn't close it, so keep it open until the task finishes.
+* **Tasks:** a task starts as soon as it's added. It has its request, state, progress (the end of the last segment, in milliseconds) and any error, but not its output: segments go to the function you pass. `tasks.Get`, `List`, `Wait`, `Cancel` and `Delete` use its id. The task reads the reader, but doesn't close it, so keep it open until the task finishes.
 * **Restarts:** tasks queued or running when the task manager stopped are marked as failed, "interrupted", when it starts again.
 * **Tracing:** `whisper.WithTracer` and `inference.WithTracer` add OpenTelemetry spans.

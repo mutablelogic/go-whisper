@@ -34,7 +34,7 @@ type transcribeTask struct {
 
 // Transcribe adds a task to the task manager which transcribes audio from
 // r with the request's model, calling fn, when it isn't nil, with each
-// segment, and returns its record. Its progress is the end of the last
+// segment, and returns the task. Its progress is the end of the last
 // segment, in milliseconds. The task doesn't close r, so keep it open until
 // the task finishes. Returns ErrNotFound when no engine has the model, and
 // ErrBadRequest when the model doesn't transcribe, or diarize when the
