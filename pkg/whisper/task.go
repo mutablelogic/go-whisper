@@ -100,12 +100,13 @@ func (t *Task) Close() error {
 		return nil
 	}
 
-	// Release resources
+	// Release resources, including the parameters' prompt
 	if t.whisper != nil {
 		whisper.Whisper_free(t.whisper)
 	}
 	t.whisper = nil
 	t.model = ""
+	t.params.Close()
 
 	// Return success
 	return nil
@@ -151,6 +152,8 @@ func (t *Task) Is(model *schema.Model) bool {
 
 // Reset task for re-use
 func (t *Task) CopyParams() {
+	// The parameters own their prompt, which is freed before they're replaced
+	t.params.Close()
 	t.params = whisper.DefaultFullParams(whisper.SAMPLING_BEAM_SEARCH)
 	t.params.SetLanguage("auto")
 	t.result = new(schema.Transcription)

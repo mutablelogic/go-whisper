@@ -2,13 +2,16 @@ package whisper
 
 import (
 	"unsafe"
+
+	// Packages
+	ggml "github.com/mutablelogic/go-whisper/sys/ggml"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
 // CGO
 
 /*
-#cgo pkg-config: libwhisper
+#cgo pkg-config: whisper
 #include <whisper.h>
 #include <stdlib.h>
 */
@@ -33,6 +36,7 @@ const (
 
 // Create a new context with path to model and context parameters. Returns nil on error.
 func Whisper_init_from_file_with_params(path string, params ContextParams) *Context {
+	ggml.LoadBackends()
 	cPath := C.CString(path)
 	defer C.free(unsafe.Pointer(cPath))
 
@@ -44,6 +48,7 @@ func Whisper_init_from_buffer_with_params(data []byte, params ContextParams) *Co
 	if len(data) == 0 {
 		return nil
 	}
+	ggml.LoadBackends()
 	return (*Context)(C.whisper_init_from_buffer_with_params(unsafe.Pointer(&data[0]), C.size_t(len(data)), (C.struct_whisper_context_params)(params)))
 }
 
@@ -52,6 +57,7 @@ func Whisper_free(ctx *Context) {
 	if ctx == nil {
 		return
 	}
+	removeCallbacks(ctx)
 	C.whisper_free((*C.struct_whisper_context)(ctx))
 }
 
@@ -97,9 +103,7 @@ func Whisper_full(ctx *Context, params FullParams, samples []float32) error {
 		return ErrBadParameter
 	}
 
-	// Free any allocated memory in params after use
-	defer params.Close()
-
+	// params is a copy: the caller keeps its prompt, and frees it with Close
 	// Run the model
 	if C.whisper_full((*C.struct_whisper_context)(ctx), (C.struct_whisper_full_params)(params), (*C.float)(&samples[0]), C.int(len(samples))) != 0 {
 		return ErrTranscriptionFailed

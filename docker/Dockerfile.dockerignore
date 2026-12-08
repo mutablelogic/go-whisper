@@ -1,0 +1,7 @@
+.git
+build
+third_party/docker-cudaml
+samples
+*.wav
+.vscode
+.claude

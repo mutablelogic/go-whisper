@@ -1,167 +1,107 @@
-name: Build Docker Containers
+name: Docker
+
+# The images are built and pushed for a release, or a run by hand
 on:
   release:
-    types: [released]
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: "tag"
-        required: true
-        default: "latest"
+        description: 'Image tag (defaults to git describe)'
+        required: false
         type: string
+
+# Runs on the same ref wait for the running one
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+env:
+  DOCKER_REGISTRY: ghcr.io/${{ github.repository_owner }}
+
+permissions:
+  contents: read
+
 jobs:
   var:
     name: Set variables
     runs-on: ubuntu-latest
     outputs:
-      image: "ghcr.io/mutablelogic/go-whisper"
-      tag: ${{ steps.var.outputs.tag }}
+      version: ${{ steps.var.outputs.version }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Set variables
-        id: var
+      # The tag is checked as a Docker tag, with room for the longest
+      # suffix, "-jetson-arm64", within Docker's 128 characters
+      - id: var
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" != "release" ] && [ "${{ inputs.tag }}" != "latest" ]; then
-            TAG="${{ inputs.tag }}" && echo "tag=${TAG#v}" >> $GITHUB_OUTPUT
-          else
-            TAG="$(git describe --tags)" && echo "tag=${TAG#v}" >> $GITHUB_OUTPUT
+          if [ -n "${TAG}" ]; then V="${TAG}"; else V="$(git describe --tags --always)"; fi
+          V="${V#v}"
+          if ! printf '%s' "${V}" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,114}$'; then
+            echo "Not a Docker tag: ${V}" >&2; exit 1
           fi
-  vulkan:
-    name: Build Vulkan
+          echo "version=${V}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.platform }}/${{ matrix.arch }}
     needs: var
     strategy:
-      matrix:
-        arch: [amd64, arm64]
-    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || matrix.arch == 'arm64' && 'ubuntu-24.04-arm' }}
-    env:
-      ARCH: ${{ matrix.arch }}
-      OS: linux
-      DOCKER_REGISTRY: ghcr.io/mutablelogic
-      GGML_VULKAN: 1
-    steps:
-      - name: Install git
-        run: |
-          sudo apt -y update
-          sudo apt -y install build-essential git
-          git config --global advice.detachedHead false
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Login
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and Push
-        id: build
-        run: |
-          git checkout v${{ needs.var.outputs.tag }}
-          make docker && make docker-push
-  cuda:
-    name: Build CUDA
-    needs: var
-    strategy:
-      matrix:
-        arch: [amd64, arm64]
-    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-24.04' || matrix.arch == 'arm64' && 'ubuntu-24.04-arm' }}
-    env:
-      ARCH: ${{ matrix.arch }}
-      OS: linux
-      DOCKER_REGISTRY: ghcr.io/mutablelogic
-      GGML_CUDA: 1
-    steps:
-      - name: Install git
-        run: |
-          sudo apt -y update
-          sudo apt -y install build-essential git
-          git config --global advice.detachedHead false
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Login
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and Push
-        id: build
-        run: |
-          git checkout v${{ needs.var.outputs.tag }}
-          make docker && make docker-push
-  vulkan-manifest:
-    name: Vulkan Manifest
-    needs:
-      - var
-      - vulkan
-    strategy:
+      fail-fast: false
       matrix:
         include:
-          - tag: ${{ needs.var.outputs.tag }}
-          - tag: latest
-    runs-on: ubuntu-latest
+          - { platform: generic, arch: amd64, runner: ubuntu-24.04 }
+          - { platform: generic, arch: arm64, runner: ubuntu-24.04-arm }
+          - { platform: jetson,  arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - name: Login
-        uses: docker/login-action@v3
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+      # ml-dev, with CUDA, is several gigabytes
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+          df -h /
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
-          username: ${{ github.repository_owner }}
+          username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Create
+      - name: Build and push
+        env:
+          VERSION: ${{ needs.var.outputs.version }}
         run: |
-          docker manifest create ${{ needs.var.outputs.image }}:${{ matrix.tag }} \
-            --amend ${{ needs.var.outputs.image }}-linux-amd64:${{ needs.var.outputs.tag }} \
-            --amend ${{ needs.var.outputs.image }}-linux-arm64:${{ needs.var.outputs.tag }}
-      - name: Annotate
-        run: |
-          docker manifest annotate --arch arm64 --os linux \
-            ${{ needs.var.outputs.image }}:${{ matrix.tag  }} \
-            ${{ needs.var.outputs.image }}-linux-arm64:${{ needs.var.outputs.tag }}
-          docker manifest annotate --arch amd64 --os linux \
-            ${{ needs.var.outputs.image }}:${{ matrix.tag  }} \
-            ${{ needs.var.outputs.image }}-linux-amd64:${{ needs.var.outputs.tag }}
-          docker manifest push ${{ needs.var.outputs.image }}:${{ matrix.tag }}
-      - name: Push
-        run: |
-          docker manifest push ${{ needs.var.outputs.image }}:${{ matrix.tag }}
-  cuda-manifest:
-    name: CUDA Manifest
-    needs:
-      - var
-      - cuda
-    strategy:
-      matrix:
-        include:
-          - tag: ${{ needs.var.outputs.tag }}
-          - tag: latest
+          make docker-push \
+            PLATFORM=${{ matrix.platform }} \
+            ARCH=${{ matrix.arch }} \
+            VERSION="${VERSION}" \
+            DOCKER_REGISTRY="${DOCKER_REGISTRY}"
+
+  manifest:
+    name: Manifest
+    needs: [var, build]
     runs-on: ubuntu-latest
+    permissions:
+      packages: write
     steps:
-      - name: Login
-        uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
-          username: ${{ github.repository_owner }}
+          username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Create
+      - name: Create manifests
+        env:
+          V: ${{ needs.var.outputs.version }}
         run: |
-          docker manifest create ${{ needs.var.outputs.image }}-cuda:${{ matrix.tag }} \
-            --amend ${{ needs.var.outputs.image }}-cuda-linux-amd64:${{ needs.var.outputs.tag }} \
-            --amend ${{ needs.var.outputs.image }}-cuda-linux-arm64:${{ needs.var.outputs.tag }}
-      - name: Annotate
-        run: |
-          docker manifest annotate --arch arm64 --os linux \
-            ${{ needs.var.outputs.image }}-cuda:${{ matrix.tag  }} \
-            ${{ needs.var.outputs.image }}-cuda-linux-arm64:${{ needs.var.outputs.tag }}
-          docker manifest annotate --arch amd64 --os linux \
-            ${{ needs.var.outputs.image }}-cuda:${{ matrix.tag  }} \
-            ${{ needs.var.outputs.image }}-cuda-linux-amd64:${{ needs.var.outputs.tag }}
-          docker manifest push ${{ needs.var.outputs.image }}-cuda:${{ matrix.tag }}
-      - name: Push
-        run: |
-          docker manifest push ${{ needs.var.outputs.image }}-cuda:${{ matrix.tag }}
+          I="${DOCKER_REGISTRY}/go-whisper"
+          docker buildx imagetools create -t "$I:$V" -t "$I:latest" "$I:$V-amd64" "$I:$V-arm64"
+          docker buildx imagetools create -t "$I:$V-jetson" -t "$I:latest-jetson" "$I:$V-jetson-arm64"
