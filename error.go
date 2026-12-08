@@ -32,7 +32,7 @@ func HTTPErr(err error) error {
 	if _, ok := errors.AsType[httpresponse.Err](err); ok {
 		return err
 	} else if response := asErrResponse(err); response != nil && response.Code != 0 {
-		return httpresponse.Err(response.Code).With(response.Reason)
+		return responseErr{httpresponse.Err(response.Code), response.Reason, err}
 	}
 
 	// An upload which is interrupted, or a request which takes too long
@@ -77,6 +77,17 @@ func ErrResponse(err error) *httpresponse.ErrResponse {
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
+
+// responseErr is a server's error response with its status, which wraps
+// both, with the response's reason as its message
+type responseErr struct {
+	code   httpresponse.Err
+	reason string
+	err    error
+}
+
+func (e responseErr) Error() string   { return e.code.Error() + ": " + e.reason }
+func (e responseErr) Unwrap() []error { return []error{e.code, e.err} }
 
 // asErrResponse returns a copy of the server's error response which an
 // error is, or wraps, or nil

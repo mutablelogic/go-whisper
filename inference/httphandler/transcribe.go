@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 
 	// Packages
 	httprequest "github.com/mutablelogic/go-server/pkg/httprequest"
@@ -111,8 +112,14 @@ func transcriptionHandler(manager *inference.Manager, router *httprouter.Router,
 // When the request is cancelled, so is the task, which has finished with
 // the audio when run returns.
 func (t *transcription) run(ctx context.Context, query url.Values, file types.File) error {
+	// Segments wait for the task's event, as the task can start before
+	// Transcribe or Translate returns
+	started := make(chan struct{})
+	start := sync.OnceFunc(func() { close(started) })
+	defer start()
 	var segments []*schema.Segment
 	fn := func(segment *schema.Segment) error {
+		<-started
 		segments = append(segments, segment)
 		if t.stream != nil {
 			t.stream.Write(schema.EventSegment, segment)
@@ -150,6 +157,7 @@ func (t *transcription) run(ctx context.Context, query url.Values, file types.Fi
 	if t.stream != nil {
 		t.stream.Write(schema.EventTask, task)
 	}
+	start()
 
 	// Wait for it to finish, or cancel it, and wait for that
 	tasks := t.manager.Tasks()

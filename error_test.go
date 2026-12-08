@@ -39,10 +39,20 @@ func Test_Error_001(t *testing.T) {
 		if assert.True(ok, test.err) {
 			assert.Equal(test.status, int(code), test.err)
 		}
-		if _, isResponse := errors.AsType[httpresponse.ErrResponse](test.err); !isResponse && test.status != http.StatusUnauthorized {
-			assert.ErrorIs(err, test.err)
-		}
+		assert.ErrorIs(err, test.err)
 	}
+}
+
+func Test_Error_003(t *testing.T) {
+	// A server's error response keeps its reason, and is still matched
+	assert := assert.New(t)
+	remote := httpresponse.ErrResponse{Code: http.StatusTooManyRequests, Reason: "slow down"}
+	err := gowhisper.HTTPErr(fmt.Errorf("openai: %w", remote))
+	assert.Equal("Too Many Requests: slow down", err.Error())
+	assert.ErrorIs(err, httpresponse.Err(http.StatusTooManyRequests))
+	response, ok := errors.AsType[httpresponse.ErrResponse](err)
+	assert.True(ok)
+	assert.Equal(remote, response)
 }
 
 func Test_Error_002(t *testing.T) {
