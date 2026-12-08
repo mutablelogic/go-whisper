@@ -7,30 +7,29 @@ import (
 	"time"
 
 	// Packages
-	schema "github.com/mutablelogic/go-whisper/pkg/schema"
+	schema "github.com/mutablelogic/go-whisper/schema"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// Engine loads the models which it runs, such as whisper.cpp's, or makes a
-// client for a remote service's
+// Engine provides models which can used for running tasks
 type Engine interface {
 	// Name returns the engine's name
 	Name() string
 
-	// Load loads the model, into memory for a local engine. It returns an
+	// Load a model into memory. It returns an
 	// error when the engine can't run the model.
 	Load(ctx context.Context, model *schema.Model) (Instance, error)
 }
 
-// Instance is a loaded model, which Close unloads
+// Instance is a loaded model. Close may unload it from memory, when
+// it's no longer being used.
 type Instance interface {
 	io.Closer
 }
 
-// Transcriber is an instance which turns speech into text, in the language
-// it was spoken in
+// Transcriber is an instance which turns speech into text
 type Transcriber interface {
 	Instance
 
@@ -48,29 +47,22 @@ type Translator interface {
 	Translation(req schema.TranslateRequest) (Session, error)
 }
 
-// Session is one task's use of an instance, such as a whisper.cpp state,
-// which carries what's been said from one piece of audio to the next
+// Session is one task's use of an instance which also contains context for
+// a complete transcription or translation.
 type Session interface {
 	io.Closer
 
 	// Transcribe turns a piece of audio into segments, calling fn with each
-	// one, whose times are from the start of the stream. An error from fn
-	// stops it, and is returned.
+	// one. An error from fn stops the transcription and returns that error.
 	Transcribe(ctx context.Context, audio Audio, fn SegmentFn) error
 }
 
-// Audio is a piece of speech: mono samples, at SampleRate, and where they
-// start in the stream
+// Audio is a piece of mono audio, and where it starts in the stream
 type Audio struct {
-	Offset  time.Duration
-	Samples []float32
+	SampleRate int           // Samples a second, in Hz
+	Offset     time.Duration // From the start of the stream
+	Samples    []float32
 }
 
-// SegmentFn is called with each segment, as it's transcribed
+// SegmentFn is called with each segment
 type SegmentFn func(*schema.Segment) error
-
-///////////////////////////////////////////////////////////////////////////////
-// GLOBALS
-
-// SampleRate is the rate of the samples of Audio, in Hz
-const SampleRate = 16000
