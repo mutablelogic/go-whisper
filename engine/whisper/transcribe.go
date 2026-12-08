@@ -221,7 +221,8 @@ func (m *Model) params(req schema.TranslateRequest, translate, diarize bool) (sy
 type stopError struct{ err error }
 
 // readErr reads the audio, and keeps the first error reading it, as the
-// decoder ends the audio at any error
+// decoder ends the audio at any error, until go-media returns it
+// (https://github.com/mutablelogic/go-media/issues/147)
 type readErr struct {
 	r   io.Reader
 	err error
