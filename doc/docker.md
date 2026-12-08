@@ -14,10 +14,9 @@ One image runs on any GPU: ggml's backend is picked at runtime, CUDA, else Vulka
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `GOWHISPER_DIR` | Directory for storing models | `/data` |
+| `XDG_DATA_HOME` | The data folder is its `gowhisper` folder, with models and tasks | `/data` |
 | `GOWHISPER_ADDR` | HTTP listen address | `:8081` |
-| `OPENAI_API_KEY` | OpenAI API key (optional) | |
-| `ELEVENLABS_API_KEY` | ElevenLabs API key (optional) | |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | OpenTelemetry endpoint (optional) | |
 
 ## Running
 
@@ -41,7 +40,7 @@ An example [Hashicorp Nomad](https://www.nomadproject.io/) job is in [etc/gowhis
 ```bash
 # gowhisper.vars.hcl
 dc             = ["dc1"]
-data           = "/path/to/models"
+data           = "/path/to/data"
 docker_image   = "ghcr.io/mutablelogic/go-whisper:latest-jetson"
 docker_runtime = "nvidia"
 devices        = ["/dev/nvidia0", "/dev/nvidiactl", "/dev/nvidia-uvm"]

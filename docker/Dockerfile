@@ -39,7 +39,7 @@ ENV CGO_LDFLAGS_ALLOW="-(W|D).*"
 # VERSION changes with each commit, and each RUN after its ARG is built
 # again when it changes, so it's declared where it's used
 ARG VERSION=dev
-RUN go build -ldflags "-s -w -X github.com/mutablelogic/go-whisper/pkg/version.GitTag=${VERSION}" \
+RUN go build -ldflags "-s -w -X github.com/mutablelogic/go-server/pkg/version.GitTag=${VERSION}" \
       -o /out/gowhisper ./cmd/gowhisper
 
 ###############################################################################
@@ -59,7 +59,9 @@ RUN apt-get update \
       libx264-164 libx265-199 libdav1d7 libnuma1 \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/gowhisper /usr/local/bin/gowhisper
-ENV GOWHISPER_DIR=/data \
+# The data folder is $XDG_DATA_HOME/gowhisper: models are in its models
+# folder, and tasks' records in its tasks folder
+ENV XDG_DATA_HOME=/data \
     GOWHISPER_ADDR=:8081
 VOLUME ["/data"]
 EXPOSE 8081
