@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	// Packages
@@ -118,6 +119,56 @@ func Test_parakeet_004(t *testing.T) {
 	assert.Nil(parakeet.Parakeet_init_from_file_with_params("/nonexistent.bin", parakeet.DefaultContextParams()))
 	assert.Nil(parakeet.Parakeet_init_from_buffer_with_params(nil, parakeet.DefaultContextParams()))
 	assert.ErrorIs(parakeet.Parakeet_full(nil, parakeet.DefaultFullParams(), []float32{0}), parakeet.ErrBadParameter)
+}
+
+func Test_parakeet_005(t *testing.T) {
+	// Runs with their own states use one context at the same time, each
+	// with its own callbacks and results
+	assert := assert.New(t)
+	path := model(t)
+	samples := loadSamples(t, SAMPLE_EN)
+	ctx := parakeet.Parakeet_init_from_file_with_params(path, parakeet.DefaultContextParams())
+	if !assert.NotNil(ctx) {
+		t.FailNow()
+	}
+	defer parakeet.Parakeet_free(ctx)
+
+	var wg sync.WaitGroup
+	texts := make([]string, 3)
+	errs := make([]error, 3)
+	segments := make([]int, 3)
+	for i := range texts {
+		wg.Go(func() {
+			state := parakeet.Parakeet_init_state(ctx)
+			if state == nil {
+				errs[i] = parakeet.ErrBadParameter
+				return
+			}
+			defer parakeet.Parakeet_free_state(state)
+			params := parakeet.DefaultFullParams()
+			params.SetStateSegmentCallback(state, func(n int) { segments[i] += n })
+			if errs[i] = parakeet.Parakeet_full_with_state(ctx, state, params, samples); errs[i] == nil {
+				texts[i] = state.SegmentText(0)
+				if tokens := state.SegmentTokens(ctx, 0); assert.NotEmpty(tokens) {
+					assert.LessOrEqual(tokens[0].T0, state.SegmentT1(0))
+				}
+			}
+		})
+	}
+	wg.Wait()
+	for i := range texts {
+		assert.NoError(errs[i])
+		assert.Equal(1, segments[i])
+		assert.Contains(texts[i], "ask not what your country can do for you")
+	}
+
+	// A state which is aborted fails
+	state := parakeet.Parakeet_init_state(ctx)
+	defer parakeet.Parakeet_free_state(state)
+	params := parakeet.DefaultFullParams()
+	params.SetStateAbortCallback(state, func() bool { return true })
+	assert.ErrorIs(parakeet.Parakeet_full_with_state(ctx, state, params, samples), parakeet.ErrTranscriptionFailed)
+	assert.ErrorIs(parakeet.Parakeet_full_with_state(ctx, nil, params, samples), parakeet.ErrBadParameter)
 }
 
 ///////////////////////////////////////////////////////////////////////////////

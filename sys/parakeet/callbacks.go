@@ -16,8 +16,8 @@ import "C"
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// Callbacks for one context. The context pointer is the callbacks' user data,
-// so C never holds a Go pointer.
+// Callbacks for one context or state. Its pointer is the callbacks' user
+// data, so C never holds a Go pointer.
 type callbacks struct {
 	segment  func(n int)
 	token    func(TokenData)
@@ -36,13 +36,13 @@ var (
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
-// register updates the callbacks for ctx and returns the user data to set
-// on the parameters: ctx, or nil when the callback is removed
-func register(ctx *Context, set func(*callbacks), remove bool) unsafe.Pointer {
-	if ctx == nil {
+// register updates the callbacks for a context or state, its key, and
+// returns the user data to set on the parameters: the key, or nil when the
+// callback is removed
+func register(key unsafe.Pointer, set func(*callbacks), remove bool) unsafe.Pointer {
+	if key == nil {
 		return nil
 	}
-	key := unsafe.Pointer(ctx)
 	cbMu.Lock()
 	defer cbMu.Unlock()
 	c, exists := cbs[key]
@@ -57,11 +57,11 @@ func register(ctx *Context, set func(*callbacks), remove bool) unsafe.Pointer {
 	return key
 }
 
-// unregister removes all callbacks for ctx
-func unregister(ctx *Context) {
+// unregister removes all callbacks for a context or state
+func unregister(key unsafe.Pointer) {
 	cbMu.Lock()
 	defer cbMu.Unlock()
-	delete(cbs, unsafe.Pointer(ctx))
+	delete(cbs, key)
 }
 
 // lookup returns a copy of the callbacks for user_data, taken under the

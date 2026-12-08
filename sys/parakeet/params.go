@@ -2,6 +2,7 @@ package parakeet
 
 import (
 	"encoding/json"
+	"unsafe"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -96,22 +97,56 @@ func (p *FullParams) SetAudioCtx(v int)   { p.audio_ctx = C.int(v) }
 
 // Call fn with the number of new segments, as each is decoded. Set nil to remove.
 func (p *FullParams) SetSegmentCallback(ctx *Context, fn func(n int)) {
-	C.parakeet_set_segment_cb((*C.struct_parakeet_full_params)(p), register(ctx, func(c *callbacks) { c.segment = fn }, fn == nil))
+	p.setSegmentCallback(unsafe.Pointer(ctx), fn)
 }
 
 // Call fn with each token as it is decoded. Set nil to remove.
 func (p *FullParams) SetTokenCallback(ctx *Context, fn func(TokenData)) {
-	C.parakeet_set_token_cb((*C.struct_parakeet_full_params)(p), register(ctx, func(c *callbacks) { c.token = fn }, fn == nil))
+	p.setTokenCallback(unsafe.Pointer(ctx), fn)
 }
 
 // Call fn with progress, 0 to 100. Set nil to remove.
 func (p *FullParams) SetProgressCallback(ctx *Context, fn func(progress int)) {
-	C.parakeet_set_progress_cb((*C.struct_parakeet_full_params)(p), register(ctx, func(c *callbacks) { c.progress = fn }, fn == nil))
+	p.setProgressCallback(unsafe.Pointer(ctx), fn)
 }
 
 // Call fn during computation; return true to abort. Set nil to remove.
 func (p *FullParams) SetAbortCallback(ctx *Context, fn func() bool) {
-	C.parakeet_set_abort_cb((*C.struct_parakeet_full_params)(p), register(ctx, func(c *callbacks) { c.abort = fn }, fn == nil))
+	p.setAbortCallback(unsafe.Pointer(ctx), fn)
+}
+
+// The same, for a run with a state, so runs with other states have their
+// own callbacks. They're removed when the state is freed.
+func (p *FullParams) SetStateSegmentCallback(state *State, fn func(n int)) {
+	p.setSegmentCallback(unsafe.Pointer(state), fn)
+}
+
+func (p *FullParams) SetStateTokenCallback(state *State, fn func(TokenData)) {
+	p.setTokenCallback(unsafe.Pointer(state), fn)
+}
+
+func (p *FullParams) SetStateProgressCallback(state *State, fn func(progress int)) {
+	p.setProgressCallback(unsafe.Pointer(state), fn)
+}
+
+func (p *FullParams) SetStateAbortCallback(state *State, fn func() bool) {
+	p.setAbortCallback(unsafe.Pointer(state), fn)
+}
+
+func (p *FullParams) setSegmentCallback(key unsafe.Pointer, fn func(n int)) {
+	C.parakeet_set_segment_cb((*C.struct_parakeet_full_params)(p), register(key, func(c *callbacks) { c.segment = fn }, fn == nil))
+}
+
+func (p *FullParams) setTokenCallback(key unsafe.Pointer, fn func(TokenData)) {
+	C.parakeet_set_token_cb((*C.struct_parakeet_full_params)(p), register(key, func(c *callbacks) { c.token = fn }, fn == nil))
+}
+
+func (p *FullParams) setProgressCallback(key unsafe.Pointer, fn func(progress int)) {
+	C.parakeet_set_progress_cb((*C.struct_parakeet_full_params)(p), register(key, func(c *callbacks) { c.progress = fn }, fn == nil))
+}
+
+func (p *FullParams) setAbortCallback(key unsafe.Pointer, fn func() bool) {
+	C.parakeet_set_abort_cb((*C.struct_parakeet_full_params)(p), register(key, func(c *callbacks) { c.abort = fn }, fn == nil))
 }
 
 func (p FullParams) MarshalJSON() ([]byte, error) {

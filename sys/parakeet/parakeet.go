@@ -82,7 +82,7 @@ func Parakeet_free(ctx *Context) {
 	if ctx == nil {
 		return
 	}
-	unregister(ctx)
+	unregister(unsafe.Pointer(ctx))
 	C.parakeet_free((*C.struct_parakeet_context)(ctx))
 }
 
