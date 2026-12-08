@@ -167,7 +167,7 @@ func sources(model *schema.Model) ([]*source, error) {
 		if !validName(u.Host) || !validName(repo) {
 			return nil, httpresponse.ErrBadRequest.Withf("%q isn't in a repository", file)
 		}
-		if rest == "" || !filepath.IsLocal(rest) || path.Clean(rest) != rest {
+		if rest == "" || !filepath.IsLocal(rest) || path.Clean(rest) != rest || hidden(rest) {
 			return nil, httpresponse.ErrBadRequest.Withf("%q isn't a file in a repository", file)
 		}
 		if rest == manifestName || seen[rest] {
@@ -177,6 +177,17 @@ func sources(model *schema.Model) ([]*source, error) {
 		result = append(result, &source{url: file, owner: u.Host, repo: repo, path: rest})
 	}
 	return result, nil
+}
+
+// hidden returns true when a path has a name starting with a dot, which
+// could be a partial file's
+func hidden(path string) bool {
+	for name := range strings.SplitSeq(path, "/") {
+		if strings.HasPrefix(name, ".") {
+			return true
+		}
+	}
+	return false
 }
 
 // lock locks a model's folder, unless the context is cancelled first, and

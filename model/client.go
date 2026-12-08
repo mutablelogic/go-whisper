@@ -59,8 +59,13 @@ func (m *Manager) head(ctx context.Context, src *source) error {
 	} else if size, err := strconv.ParseUint(http.Header(resp).Get("Content-Length"), 10, 64); err == nil {
 		src.size = size
 	}
-	// Large files' ETag is their sha256, and small files' their git blob hash
-	switch etag := strings.Trim(linked.sha256, `"`); {
+	// Large files' ETag is their sha256, and small files' their git blob
+	// hash. The ETag is the redirect's, or the file's when there's none.
+	etag := linked.sha256
+	if etag == "" {
+		etag = http.Header(resp).Get("ETag")
+	}
+	switch etag := strings.Trim(etag, `"`); {
 	case reSHA256.MatchString(etag):
 		src.sha256 = etag
 	case reSHA1.MatchString(etag):

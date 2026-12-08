@@ -98,7 +98,7 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if h.corrupted[path] {
 			sha = gitsha1("something else")
 		}
-		w.Header().Set("X-Linked-Etag", `"`+sha+`"`)
+		w.Header().Set("ETag", `"`+sha+`"`)
 		h.serve(w, r, path)
 	}
 }

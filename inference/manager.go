@@ -30,9 +30,11 @@ type Manager struct {
 	tasks  *task.Manager
 	models *model.Manager
 
-	mu      sync.Mutex
-	loaded  map[string]*loaded // By engine and model id
-	closed  bool
+	mu        sync.Mutex
+	loaded    map[string]*loaded       // By engine and model id
+	keepAlive map[string]time.Duration // How long models are kept loaded after they're used, by engine and model id
+	deleting  map[string]bool          // Models which aren't loaded while they're deleted, by engine and model id
+	closed    bool
 	running atomic.Bool // While Run runs
 }
 
@@ -42,10 +44,9 @@ type loaded struct {
 	ready     chan struct{}
 	instance  gowhisper.Instance
 	err       error
-	loadedAt  time.Time     // Set before ready is closed
-	keepAlive time.Duration // How long it's kept loaded after it's used, guarded by the manager's lock
-	expiresAt time.Time     // When it's kept loaded until, guarded by the manager's lock
-	users     int           // How many use it, guarded by the manager's lock
+	loadedAt  time.Time // Set before ready is closed
+	expiresAt time.Time // When it's kept loaded until, guarded by the manager's lock
+	users     int       // How many use it, guarded by the manager's lock
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -66,7 +67,14 @@ func New(dir string, tasks *task.Manager, opt ...Opt) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{opts: o, tasks: tasks, models: models, loaded: make(map[string]*loaded)}, nil
+	return &Manager{
+		opts:      o,
+		tasks:     tasks,
+		models:    models,
+		loaded:    make(map[string]*loaded),
+		keepAlive: make(map[string]time.Duration),
+		deleting:  make(map[string]bool),
+	}, nil
 }
 
 // Tasks returns the task manager
@@ -180,8 +188,8 @@ func (m *Manager) release(l *loaded) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l.users--
-	if l.keepAlive > 0 {
-		l.expiresAt = time.Now().Add(l.keepAlive)
+	if keepAlive := m.keepAlive[l.key]; keepAlive > 0 {
+		l.expiresAt = time.Now().Add(keepAlive)
 	}
 }
 
@@ -201,6 +209,10 @@ func (m *Manager) loadOnce(ctx context.Context, id string) (*loaded, error) {
 	if m.closed {
 		m.mu.Unlock()
 		return nil, httpresponse.ErrConflict.With("manager is closed")
+	}
+	if m.deleting[key] {
+		m.mu.Unlock()
+		return nil, httpresponse.ErrConflict.Withf("model %q is being deleted", catalog.Id)
 	}
 	l, ok := m.loaded[key]
 	if !ok {

@@ -7,3 +7,9 @@ import "time"
 func UnloadExpired(m *Manager, now time.Time) ([]string, error) {
 	return m.unloadExpired(now)
 }
+
+// Unload unloads a model to delete it, and returns the function to call once
+// it's deleted
+func Unload(m *Manager, key string) (func(), error) {
+	return m.unload(key)
+}

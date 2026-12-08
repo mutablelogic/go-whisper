@@ -94,3 +94,46 @@ func Test_Run_003(t *testing.T) {
 		assert.True(model.ExpiresAt.IsZero())
 	}
 }
+
+func Test_Run_004(t *testing.T) {
+	// A model's keep-alive is kept after it's unloaded, for when it's
+	// loaded again
+	assert := assert.New(t)
+	engine, manager, _ := newModels(t, t.TempDir(), "one")
+	ctx := context.Background()
+	_, err := manager.PullModel(ctx, "one", time.Hour, nil)
+	assert.NoError(err)
+	keys, err := inference.UnloadExpired(manager, time.Now().Add(2*time.Hour))
+	assert.NoError(err)
+	assert.Equal([]string{"a/one"}, keys)
+
+	assert.NoError(manager.WithModel(ctx, "one", func(gowhisper.Instance) error { return nil }))
+	if model, err := manager.GetModel(ctx, "one"); assert.NoError(err) {
+		assert.True(model.Loaded)
+		assert.WithinDuration(time.Now().Add(time.Hour), model.ExpiresAt, time.Minute)
+	}
+	keys, err = inference.UnloadExpired(manager, time.Now().Add(2*time.Hour))
+	assert.NoError(err)
+	assert.Equal([]string{"a/one"}, keys)
+	assert.Equal(2, engine.Closes())
+}
+
+func Test_Run_005(t *testing.T) {
+	// A model isn't loaded while it's being deleted, or deleted twice at
+	// once, and is loaded again once it's deleted
+	assert := assert.New(t)
+	_, manager, _ := newModels(t, t.TempDir(), "one")
+	ctx := context.Background()
+	_, err := manager.PullModel(ctx, "one", time.Hour, nil)
+	assert.NoError(err)
+
+	done, err := inference.Unload(manager, "a/one")
+	if !assert.NoError(err) {
+		return
+	}
+	assert.ErrorIs(manager.WithModel(ctx, "one", func(gowhisper.Instance) error { return nil }), httpresponse.ErrConflict)
+	_, err = manager.DeleteModel(ctx, "one")
+	assert.ErrorIs(err, httpresponse.ErrConflict)
+	done()
+	assert.NoError(manager.WithModel(ctx, "one", func(gowhisper.Instance) error { return nil }))
+}

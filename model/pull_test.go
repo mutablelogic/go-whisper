@@ -90,6 +90,8 @@ func Test_Pull_002(t *testing.T) {
 		{Id: "one", Files: urls("hf://owner/repo/../a.bin")},
 		{Id: "one", Files: urls("hf://owner/repo/a//b.bin")},
 		{Id: "one", Files: urls("hf://owner/repo/manifest.json")},
+		{Id: "one", Files: urls("hf://owner/repo/.a.bin.part", "hf://owner/repo/a.bin")},
+		{Id: "one", Files: urls("hf://owner/repo/.dir/a.bin")},
 		{Id: ".one", Files: urls("hf://owner/repo/a.bin")},
 		{Id: "one", Files: urls("hf://../repo/a.bin")},
 		{Id: "one", Files: urls("hf://owner/../a.bin")},

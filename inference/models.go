@@ -48,13 +48,13 @@ func (m *Manager) PullModel(ctx context.Context, id string, keepAlive time.Durat
 		return nil, err
 	}
 	if keepAlive > 0 {
+		m.mu.Lock()
+		m.keepAlive[engine.Name()+"/"+id] = keepAlive
+		m.mu.Unlock()
 		l, err := m.instance(ctx, id)
 		if err != nil {
 			return nil, err
 		}
-		m.mu.Lock()
-		l.keepAlive = keepAlive
-		m.mu.Unlock()
 		m.release(l)
 	}
 	model, err := m.merge(ctx, catalog)
@@ -161,9 +161,11 @@ func (m *Manager) DeleteModel(ctx context.Context, id string) (_ *schema.ModelWi
 		return nil, err
 	}
 	if _, engine, err := m.Model(ctx, id); err == nil {
-		if err := m.unload(engine.Name() + "/" + id); err != nil {
+		done, err := m.unload(engine.Name() + "/" + id)
+		if err != nil {
 			return nil, err
 		}
+		defer done()
 	} else if !errors.Is(err, httpresponse.ErrNotFound) {
 		return nil, err
 	}
@@ -221,23 +223,36 @@ func (m *Manager) status(e entry) *schema.ModelWithStatus {
 	return result
 }
 
-// unload unloads a model, when it's loaded. Returns ErrConflict when a task
-// is using it.
-func (m *Manager) unload(key string) error {
+// unload unloads a model to delete it, when it's loaded, and returns the
+// function to call once it's deleted: until then it isn't loaded again, and
+// its keep-alive is forgotten. Returns ErrConflict when a task is using it,
+// or it's being deleted.
+func (m *Manager) unload(key string) (func(), error) {
 	m.mu.Lock()
 	l, exists := m.loaded[key]
 	if exists && l.users > 0 {
 		m.mu.Unlock()
-		return httpresponse.ErrConflict.Withf("model %q is in use", key)
+		return nil, httpresponse.ErrConflict.Withf("model %q is in use", key)
+	} else if m.deleting[key] {
+		m.mu.Unlock()
+		return nil, httpresponse.ErrConflict.Withf("model %q is being deleted", key)
 	}
 	delete(m.loaded, key)
+	delete(m.keepAlive, key)
+	m.deleting[key] = true
 	m.mu.Unlock()
-	if !exists {
-		return nil
+	done := func() {
+		m.mu.Lock()
+		delete(m.deleting, key)
+		m.mu.Unlock()
 	}
-	<-l.ready
-	if l.instance == nil {
-		return nil
+	if exists {
+		if <-l.ready; l.instance != nil {
+			if err := l.instance.Close(); err != nil {
+				done()
+				return nil, err
+			}
+		}
 	}
-	return l.instance.Close()
+	return done, nil
 }
