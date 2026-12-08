@@ -1,4 +1,5 @@
-package whisper
+// Package inference has the tasks which run on engines' instances
+package inference
 
 import (
 	"io"
@@ -6,6 +7,7 @@ import (
 	"time"
 
 	// Packages
+	gowhisper "github.com/mutablelogic/go-whisper"
 	schema "github.com/mutablelogic/go-whisper/schema"
 )
 
@@ -16,8 +18,8 @@ import (
 type transcribeTask struct {
 	kind schema.Capability
 	r    io.Reader
-	fn   SegmentFn
-	run  func(TaskContext, SegmentFn) error
+	fn   gowhisper.SegmentFn
+	run  func(gowhisper.TaskContext, gowhisper.SegmentFn) error
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -27,16 +29,16 @@ type transcribeTask struct {
 // instance, calling fn, when it isn't nil, with each segment. Its progress
 // is the end of the last segment, in milliseconds, and its result is the
 // schema.Transcription so far. Delete closes r when it's an io.Closer.
-func NewTranscribeTask(t Transcriber, r io.Reader, req schema.TranscribeRequest, fn SegmentFn) Task {
-	return &transcribeTask{kind: schema.CapabilityTranscribe, r: r, fn: fn, run: func(ctx TaskContext, fn SegmentFn) error {
+func NewTranscribeTask(t gowhisper.Transcriber, r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) gowhisper.Task {
+	return &transcribeTask{kind: schema.CapabilityTranscribe, r: r, fn: fn, run: func(ctx gowhisper.TaskContext, fn gowhisper.SegmentFn) error {
 		return t.Transcribe(ctx, r, req, fn)
 	}}
 }
 
 // NewTranslateTask returns a task like NewTranscribeTask's, which
 // translates the audio into English
-func NewTranslateTask(t Translator, r io.Reader, req schema.TranslateRequest, fn SegmentFn) Task {
-	return &transcribeTask{kind: schema.CapabilityTranslate, r: r, fn: fn, run: func(ctx TaskContext, fn SegmentFn) error {
+func NewTranslateTask(t gowhisper.Translator, r io.Reader, req schema.TranslateRequest, fn gowhisper.SegmentFn) gowhisper.Task {
+	return &transcribeTask{kind: schema.CapabilityTranslate, r: r, fn: fn, run: func(ctx gowhisper.TaskContext, fn gowhisper.SegmentFn) error {
 		return t.Translate(ctx, r, req, fn)
 	}}
 }
@@ -51,7 +53,7 @@ func (t *transcribeTask) Kind() string {
 
 // Run transcribes the audio, until it's done, fn returns an error, or the
 // context is cancelled
-func (t *transcribeTask) Run(ctx TaskContext) error {
+func (t *transcribeTask) Run(ctx gowhisper.TaskContext) error {
 	var text strings.Builder
 	result := schema.Transcription{Task: string(t.kind)}
 	ctx.Result(result)

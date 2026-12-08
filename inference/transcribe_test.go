@@ -1,4 +1,4 @@
-package whisper_test
+package inference_test
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 
 	// Packages
 	whisper "github.com/mutablelogic/go-whisper"
+	inference "github.com/mutablelogic/go-whisper/inference"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	assert "github.com/stretchr/testify/assert"
 )
@@ -91,7 +92,7 @@ func Test_Transcribe_001(t *testing.T) {
 	var instance instance
 	var segments []*schema.Segment
 	req := schema.TranscribeRequest{Diarize: new(bool)}
-	task := whisper.NewTranscribeTask(&instance, strings.NewReader("one\ntwo\nthree"), req, func(s *schema.Segment) error {
+	task := inference.NewTranscribeTask(&instance, strings.NewReader("one\ntwo\nthree"), req, func(s *schema.Segment) error {
 		segments = append(segments, s)
 		return nil
 	})
@@ -124,7 +125,7 @@ func Test_Transcribe_002(t *testing.T) {
 	assert := assert.New(t)
 	var instance instance
 	req := schema.TranslateRequest{Language: new(string)}
-	task := whisper.NewTranslateTask(&instance, strings.NewReader("un\ndeux"), req, nil)
+	task := inference.NewTranslateTask(&instance, strings.NewReader("un\ndeux"), req, nil)
 	assert.Equal(string(schema.CapabilityTranslate), task.Kind())
 	ctx := &taskContext{Context: context.Background()}
 	if assert.NoError(task.Run(ctx)) && assert.NotEmpty(ctx.results) {
@@ -142,7 +143,7 @@ func Test_Transcribe_003(t *testing.T) {
 	assert := assert.New(t)
 	var instance instance
 	errStop := errors.New("stop")
-	task := whisper.NewTranscribeTask(&instance, strings.NewReader("one\ntwo"), schema.TranscribeRequest{}, func(s *schema.Segment) error {
+	task := inference.NewTranscribeTask(&instance, strings.NewReader("one\ntwo"), schema.TranscribeRequest{}, func(s *schema.Segment) error {
 		if s.Id == 1 {
 			return errStop
 		}
@@ -157,7 +158,7 @@ func Test_Transcribe_003(t *testing.T) {
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
 	r := &reader{Reader: strings.NewReader("one")}
-	task = whisper.NewTranscribeTask(&instance, r, schema.TranscribeRequest{}, nil)
+	task = inference.NewTranscribeTask(&instance, r, schema.TranscribeRequest{}, nil)
 	assert.ErrorIs(task.Run(&taskContext{Context: cancelled}), context.Canceled)
 	assert.NoError(task.Delete())
 	assert.Equal(1, r.closed)

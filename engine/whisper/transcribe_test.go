@@ -20,6 +20,7 @@ import (
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	gowhisper "github.com/mutablelogic/go-whisper"
 	whisper "github.com/mutablelogic/go-whisper/engine/whisper"
+	inference "github.com/mutablelogic/go-whisper/inference"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	assert "github.com/stretchr/testify/assert"
 )
@@ -210,7 +211,7 @@ func Test_Transcribe_009(t *testing.T) {
 	// A transcribe task runs with the model
 	assert := assert.New(t)
 	model := load(t, modelTiny).(gowhisper.Transcriber)
-	task := gowhisper.NewTranscribeTask(model, open(t, sampleEN), schema.TranscribeRequest{}, nil)
+	task := inference.NewTranscribeTask(model, open(t, sampleEN), schema.TranscribeRequest{}, nil)
 	ctx := &taskContext{Context: context.Background()}
 	if assert.NoError(task.Run(ctx)) {
 		if result, ok := ctx.result.(schema.Transcription); assert.True(ok) {
