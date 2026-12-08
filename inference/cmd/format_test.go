@@ -106,7 +106,8 @@ func (fakeCmd) IsDebug() bool            { return false }
 
 func Test_Format_005(t *testing.T) {
 	// WebVTT has a note with the model and the first segment's language,
-	// and a cue in another language is marked; SubRip has neither
+	// and a cue in another language is marked; SubRip has neither, so its
+	// cues don't end where the language changes
 	assert := assert.New(t)
 	lang := func(s *schema.Segment, language string) *schema.Segment {
 		s.Language = language
@@ -126,5 +127,5 @@ func Test_Format_005(t *testing.T) {
 		return b.String()
 	}
 	assert.Equal("WEBVTT\n\nNOTE\nmodel: ggml-tiny\nlanguage: en\n\n00:00:00.000 --> 00:00:01.000\nHello\n\n00:00:01.000 --> 00:00:02.000\n<lang fr>Bonjour</lang>\n\n", print("vtt"))
-	assert.Equal("1\n00:00:00,000 --> 00:00:01,000\nHello\n\n2\n00:00:01,000 --> 00:00:02,000\nBonjour\n\n", print("srt"))
+	assert.Equal("1\n00:00:00,000 --> 00:00:02,000\nHello Bonjour\n\n", print("srt"))
 }

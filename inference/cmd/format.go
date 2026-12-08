@@ -137,9 +137,11 @@ func (p *textPrinter) Close() error {
 // changes, but not who speaks, so the next cue starts with turnMark, rather
 // than a speaker.
 func (p *subtitlePrinter) Segment(s *schema.Segment) error {
-	cue := subtitle.Cue{Start: time.Duration(s.Start), End: time.Duration(s.End), Language: s.Language, Text: s.Text}
+	cue := subtitle.Cue{Start: time.Duration(s.Start), End: time.Duration(s.End), Text: s.Text}
 	if p.escape {
-		cue.Text = vttEscape.Replace(cue.Text)
+		// WebVTT marks a cue in another language, so cues end where the
+		// language changes; SubRip can't, so they don't
+		cue.Text, cue.Language = vttEscape.Replace(cue.Text), s.Language
 	}
 	if strings.TrimSpace(cue.Text) != "" {
 		if err := p.note(s.Language); err != nil {
