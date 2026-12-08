@@ -24,7 +24,7 @@ import (
 func print(t *testing.T, format string, segments ...*schema.Segment) string {
 	t.Helper()
 	var b strings.Builder
-	p, err := newPrinter(&b, format)
+	p, err := newPrinter(&b, format, "")
 	require.NoError(t, err)
 	for _, s := range segments {
 		require.NoError(t, p.Segment(s))
@@ -71,7 +71,7 @@ func Test_Format_002(t *testing.T) {
 	assert.Equal("", print(t, "srt"))
 	assert.Equal("WEBVTT\n\n", print(t, "vtt"))
 	assert.Equal("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHi\n\n", print(t, "vtt", seg(0, 0, "", true), seg(0, 1, "Hi", false)))
-	_, err := newPrinter(&strings.Builder{}, "ass")
+	_, err := newPrinter(&strings.Builder{}, "ass", "")
 	assert.Error(err)
 }
 
@@ -103,3 +103,28 @@ func (fakeCmd) ClientEndpoint() (string, []client.ClientOpt, error) {
 func (fakeCmd) Context() context.Context { return context.Background() }
 func (fakeCmd) Tracer() trace.Tracer     { return nil }
 func (fakeCmd) IsDebug() bool            { return false }
+
+func Test_Format_005(t *testing.T) {
+	// WebVTT has a note with the model and the first segment's language,
+	// and a cue in another language is marked; SubRip has neither
+	assert := assert.New(t)
+	lang := func(s *schema.Segment, language string) *schema.Segment {
+		s.Language = language
+		return s
+	}
+	segments := func() []*schema.Segment {
+		return []*schema.Segment{lang(seg(0, 0, " ", false), ""), lang(seg(0, 1, " Hello", false), "en"), lang(seg(1, 2, " Bonjour", false), "fr")}
+	}
+	print := func(format string) string {
+		var b strings.Builder
+		p, err := newPrinter(&b, format, "ggml-tiny")
+		require.NoError(t, err)
+		for _, s := range segments() {
+			require.NoError(t, p.Segment(s))
+		}
+		require.NoError(t, p.Close())
+		return b.String()
+	}
+	assert.Equal("WEBVTT\n\nNOTE\nmodel: ggml-tiny\nlanguage: en\n\n00:00:00.000 --> 00:00:01.000\nHello\n\n00:00:01.000 --> 00:00:02.000\n<lang fr>Bonjour</lang>\n\n", print("vtt"))
+	assert.Equal("1\n00:00:00,000 --> 00:00:01,000\nHello\n\n2\n00:00:01,000 --> 00:00:02,000\nBonjour\n\n", print("srt"))
+}

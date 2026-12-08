@@ -38,11 +38,15 @@ type textPrinter struct {
 }
 
 // subtitlePrinter prints the segments as subtitles, whose cues are segments
-// joined to be read, which end where the speaker changes, and the next
-// starts with the mark of a new speaker
+// joined to be read, which end where the speaker or language changes, and
+// the next starts with the mark of a new speaker. In WebVTT, a note before
+// the cues has the model and the language, which is the first segment's,
+// and a cue in another language is marked with it.
 type subtitlePrinter struct {
 	w      *subtitle.Writer
 	joiner *subtitle.Joiner
+	model  string
+	noted  bool // The note is written
 	escape bool // The text is escaped, as WebVTT's text is markup
 	added  bool // A segment was added to the joiner
 	turn   bool // The speaker changed, so the next cue starts with turnMark
@@ -63,8 +67,8 @@ var vttEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 // LIFECYCLE
 
 // newPrinter returns a printer of segments to w in the format, which is
-// segments, text, srt or vtt
-func newPrinter(w io.Writer, format string) (printer, error) {
+// segments, text, srt or vtt, of a transcription by the model
+func newPrinter(w io.Writer, format, model string) (printer, error) {
 	switch format {
 	case "", "segments":
 		return &segmentPrinter{w: w}, nil
@@ -75,7 +79,7 @@ func newPrinter(w io.Writer, format string) (printer, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &subtitlePrinter{w: writer, joiner: newJoiner(writer), escape: format == string(subtitle.VTT)}, nil
+		return &subtitlePrinter{w: writer, joiner: newJoiner(writer), model: model, escape: format == string(subtitle.VTT)}, nil
 	default:
 		return nil, httpresponse.ErrBadRequest.Withf("invalid format %q", format)
 	}
@@ -133,11 +137,14 @@ func (p *textPrinter) Close() error {
 // changes, but not who speaks, so the next cue starts with turnMark, rather
 // than a speaker.
 func (p *subtitlePrinter) Segment(s *schema.Segment) error {
-	cue := subtitle.Cue{Start: time.Duration(s.Start), End: time.Duration(s.End), Text: s.Text}
+	cue := subtitle.Cue{Start: time.Duration(s.Start), End: time.Duration(s.End), Language: s.Language, Text: s.Text}
 	if p.escape {
 		cue.Text = vttEscape.Replace(cue.Text)
 	}
 	if strings.TrimSpace(cue.Text) != "" {
+		if err := p.note(s.Language); err != nil {
+			return err
+		}
 		if !p.added && p.turn {
 			cue.Text = turnMark + strings.TrimLeftFunc(cue.Text, unicode.IsSpace)
 		}
@@ -159,6 +166,27 @@ func (p *subtitlePrinter) Segment(s *schema.Segment) error {
 // Close writes the last cue, and the WebVTT header without any
 func (p *subtitlePrinter) Close() error {
 	return p.joiner.Close()
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+// note sets the language of the subtitles, the first segment's, and
+// writes the note before the cues, unless it's written. SubRip has
+// neither, so they aren't written.
+func (p *subtitlePrinter) note(language string) error {
+	if p.noted {
+		return nil
+	}
+	p.noted, p.w.Language = true, language
+	var lines []string
+	if p.model != "" {
+		lines = append(lines, "model: "+p.model)
+	}
+	if language != "" {
+		lines = append(lines, "language: "+language)
+	}
+	return p.w.Note(strings.Join(lines, "\n"))
 }
 
 ///////////////////////////////////////////////////////////////////////////////

@@ -87,7 +87,7 @@ The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make 
 | `task-cancel <id>` | Cancel a queued or running task |
 | `task-delete <id>` | Delete a finished task's record |
 
-`transcribe` and `translate` print each segment with its times, or with `--format` the `text`, or `srt` or `vtt` subtitles, whose cues are segments joined to be read. With `--debug`, they print the whole result as JSON.
+`transcribe` and `translate` print each segment with its times, or with `--format` the `text`, or `srt` or `vtt` subtitles, whose cues are segments joined to be read. WebVTT starts with a `NOTE` of the model and language, and marks a cue in another language with a `<lang>` span. With `--debug`, they print the whole result as JSON.
 
 ## Development
 

@@ -28,7 +28,7 @@ type TranslateCmd struct {
 	Language    string   `name:"language" help:"Language of the audio (two-letter code), which is detected when it isn't given."`
 	Prompt      string   `name:"prompt" help:"Text to guide the model's style, such as names."`
 	Temperature *float64 `name:"temperature" help:"Sampling temperature (0-1)."`
-	Format      string   `name:"format" enum:"segments,text,srt,vtt" default:"segments" help:"Print each segment with its times, or the text, or subtitles, in SRT or WebVTT format, whose cues are segments joined to be read, ending where the speaker changes, and a new speaker's cue starting with >> (${enum})."`
+	Format      string   `name:"format" enum:"segments,text,srt,vtt" default:"segments" help:"Print each segment with its times, or the text, or subtitles, in SRT or WebVTT format, whose cues are segments joined to be read, ending where the speaker or language changes, and a new speaker's cue starting with >>. WebVTT has a note with the model and language, and marks a cue in another language (${enum})."`
 }
 
 type TranscribeCmd struct {
@@ -80,7 +80,7 @@ func (cmd *TranslateCmd) run(ctx server.Cmd, span string, fn func(context.Contex
 	var p printer
 	if !debug {
 		var err error
-		if p, err = newPrinter(stdout, cmd.Format); err != nil {
+		if p, err = newPrinter(stdout, cmd.Format, cmd.Model); err != nil {
 			return err
 		}
 	}
