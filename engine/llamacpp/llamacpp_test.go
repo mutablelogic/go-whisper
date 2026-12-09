@@ -66,7 +66,7 @@ func Test_Engine_001(t *testing.T) {
 
 func Test_Catalog_001(t *testing.T) {
 	// Each model has a unique id, a model file named by it and an mmproj in
-	// the same repository, is owned by the engine, and only speaks
+	// the same repository, is owned by the engine, and speaks, and may clone
 	assert := assert.New(t)
 	e, err := llamacpp.New(t.TempDir())
 	require.NoError(t, err)
@@ -79,7 +79,8 @@ func Test_Catalog_001(t *testing.T) {
 		assert.False(ids[model.Id], model.Id)
 		ids[model.Id] = true
 		assert.Equal(schema.EngineLlamaCpp, model.OwnedBy)
-		assert.Equal([]schema.Capability{schema.CapabilitySpeak}, model.Capabilities)
+		assert.Equal(schema.CapabilitySpeak, model.Capabilities[0])
+		assert.Subset([]schema.Capability{schema.CapabilitySpeak, schema.CapabilityClone}, model.Capabilities)
 		assert.NotEmpty(model.Languages, model.Id)
 		if assert.Len(model.Files, 2, model.Id) {
 			assert.True(strings.HasSuffix(model.Files[0].URL, "/"+model.Id+".gguf"), model.Files[0].URL)
@@ -89,6 +90,7 @@ func Test_Catalog_001(t *testing.T) {
 	}
 	assert.True(ids[tinyVoca.id])
 	assert.True(ids[soprano.id])
+	assert.True(ids["Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M"])
 }
 
 func Test_Catalog_002(t *testing.T) {
@@ -110,6 +112,7 @@ func Test_Catalog_002(t *testing.T) {
 			require.GreaterOrEqual(t, i, 0)
 			speaker := load(t, m)
 			assert.ElementsMatch(t, models[i].Voices, speaker.Voices())
+			assert.Equal(t, slices.Contains(models[i].Capabilities, schema.CapabilityClone), speaker.(*llamacpp.Model).Clones(), "clone")
 			if len(models[i].Voices) > 0 {
 				assert.Equal(t, models[i].Voices[0], speaker.Voices()[0], "default")
 			}
@@ -168,6 +171,18 @@ func Test_Speak_002(t *testing.T) {
 	err := speak(load(t, soprano), schema.SpeakRequest{Voice: "nobody"})
 	assert.ErrorIs(err, httpresponse.ErrBadRequest, "no template")
 	assert.ErrorContains(err, "has one voice")
+}
+
+func Test_Speak_005(t *testing.T) {
+	// A model has its own voices, and a model which doesn't clone voices
+	// refuses a clip
+	assert := assert.New(t)
+	model := load(t, tinyVoca)
+	assert.Equal([]string{"M2", "F2"}, model.Voices())
+	assert.False(model.(*llamacpp.Model).Clones())
+	_, err := model.Speak(context.Background(), schema.SpeakRequest{Text: "Hello", Clip: &schema.Voice{Path: "../../samples/jfk.wav"}}, nil)
+	assert.ErrorIs(err, httpresponse.ErrBadRequest)
+	assert.False(load(t, soprano).(*llamacpp.Model).Clones())
 }
 
 func Test_Speak_003(t *testing.T) {

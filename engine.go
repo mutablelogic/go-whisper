@@ -60,9 +60,9 @@ type Speaker interface {
 	// none when it has only one
 	Voices() []string
 
-	// Speak speaks the request's text, calling fn, when it isn't nil, with
-	// the audio as it's made. An error from fn stops it and returns that
-	// error.
+	// Speak speaks the request's text, in a voice of the model's, or a
+	// clone of the request's clip, calling fn, when it isn't nil, with the
+	// audio as it's made. An error from fn stops it and returns that error.
 	Speak(ctx context.Context, req schema.SpeakRequest, fn AudioFn) (schema.SpeakResult, error)
 }
 

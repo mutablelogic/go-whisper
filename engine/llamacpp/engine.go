@@ -133,5 +133,6 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (_ gowhisper.Ins
 	if err != nil {
 		return nil, errors.Join(httpresponse.ErrInternalError.Withf("llama.cpp can't speak with %q: %v", mmproj, err), m.Close())
 	}
-	return &Model{sem: make(chan struct{}, 1), id: model.Id, model: m, speech: speech, voices: speech.Info().Voices, opts: e.opts}, nil
+	info := speech.Info()
+	return &Model{sem: make(chan struct{}, 1), id: model.Id, model: m, speech: speech, voices: info.Voices, opts: e.opts}, nil
 }

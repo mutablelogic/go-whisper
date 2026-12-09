@@ -39,13 +39,14 @@ func (m *Model) Voices() []string {
 	return slices.Clone(m.voices)
 }
 
-// Speak speaks the request's text, in a voice of the model's, calling fn,
-// when it isn't nil, with the audio as it's made. A voice which isn't one
-// of the model's goes to its template, when it has one. It waits for the
-// model to finish speaking another request, unless the context is done
-// first. Returns ErrBadRequest when there's no text, or the model hasn't
-// the voice or speaks only in cloned voices, and ErrServiceUnavailable once
-// the model is closed.
+// Speak speaks the request's text, in a voice of the model's, or a clone of
+// the request's clip, calling fn, when it isn't nil, with the audio as it's
+// made. A voice which isn't one of the model's goes to its template, when
+// it has one. It waits for the model to finish speaking another request,
+// unless the context is done first. Returns ErrBadRequest when there's no
+// text, the model hasn't the voice, or doesn't clone voices, or speaks only
+// in cloned voices and there's no clip, and ErrServiceUnavailable once the
+// model is closed.
 func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper.AudioFn) (result schema.SpeakResult, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "llamacpp.Speak",
 		attribute.String("arg.req", types.Stringify(req)),
@@ -91,6 +92,24 @@ func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper
 	}
 	var voice *sys.Voice
 	switch {
+	case req.Clip != nil:
+		if !info.SpeakerRef {
+			return result, httpresponse.ErrBadRequest.Withf("model %q doesn't clone voices", m.id)
+		}
+		if req.Audio != nil {
+			voice, err = m.speech.SpeakerFromAudio(req.Audio)
+		} else {
+			voice, err = m.speech.SpeakerFromFile(req.Clip.Path)
+		}
+		if err != nil {
+			return result, err
+		}
+		params.Speaker = voice
+		defer func() { err = errors.Join(err, voice.Close()) }()
+		params.SpeakerText = req.Clip.Transcript
+		if params.Lang == "" {
+			params.Lang = req.Clip.Language
+		}
 	case slices.Contains(info.Voices, req.Voice):
 		if voice, err = m.speech.Voice(req.Voice); err != nil {
 			return result, err

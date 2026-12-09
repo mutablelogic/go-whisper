@@ -49,6 +49,11 @@ func (e Err) With(args ...any) error {
 	return fmt.Errorf("%w: %s", e, fmt.Sprint(args...))
 }
 
+// Withf returns an error wrapping the error code, with a formatted message
+func (e Err) Withf(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", e, fmt.Sprintf(format, args...))
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // HELPERS
 
