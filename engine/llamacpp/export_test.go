@@ -18,3 +18,8 @@ var Chunks = chunks
 
 // VoiceList is voiceList, for the tests
 var VoiceList = voiceList
+
+// Clones reports whether the model clones a voice from a clip, for the tests
+func (m *Model) Clones() bool {
+	return m.speech.Info().SpeakerRef
+}

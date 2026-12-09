@@ -38,7 +38,6 @@ type Model struct {
 	model  *sys.Model
 	speech *sys.Speech
 	voices []string // The model's own voices, the first its default
-	clones bool     // Whether it clones a voice from a clip
 	opts
 }
 
@@ -135,5 +134,5 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (_ gowhisper.Ins
 		return nil, errors.Join(httpresponse.ErrInternalError.Withf("llama.cpp can't speak with %q: %v", mmproj, err), m.Close())
 	}
 	info := speech.Info()
-	return &Model{sem: make(chan struct{}, 1), id: model.Id, model: m, speech: speech, voices: info.Voices, clones: info.SpeakerRef, opts: e.opts}, nil
+	return &Model{sem: make(chan struct{}, 1), id: model.Id, model: m, speech: speech, voices: info.Voices, opts: e.opts}, nil
 }
