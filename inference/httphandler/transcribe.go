@@ -158,16 +158,12 @@ func (t *transcription) run(ctx context.Context, query url.Values, audio io.Read
 	}
 
 	// Add the task
-	var language string
 	var task *schema.Task
 	switch t.kind {
 	case schema.CapabilityTranscribe:
 		var req schema.TranscribeRequest
 		if err := httprequest.Query(query, &req); err != nil {
 			return httpresponse.ErrBadRequest.With(err.Error())
-		}
-		if req.Language != nil {
-			language = *req.Language
 		}
 		var err error
 		if task, err = t.manager.Transcribe(ctx, audio, req, fn); err != nil {
@@ -178,7 +174,6 @@ func (t *transcription) run(ctx context.Context, query url.Values, audio io.Read
 		if err := httprequest.Query(query, &req); err != nil {
 			return httpresponse.ErrBadRequest.With(err.Error())
 		}
-		language = "en"
 		var err error
 		if task, err = t.manager.Translate(ctx, audio, req, fn); err != nil {
 			return err
@@ -216,12 +211,14 @@ func (t *transcription) run(ctx context.Context, query url.Values, audio io.Read
 		return httpresponse.ErrInternalError.Withf("task %v is %s", task.Id, record.State)
 	}
 
-	// The result's language is the segments', which is the code of the one
-	// given, such as fr for FR or french, or the one detected, such as for
-	// auto, or else the one given, when no segment has a language
+	// The result's language is the segments', which is the one given, or
+	// detected, or English for a translation. It's empty when the model
+	// doesn't report it, as Parakeet doesn't, as a language it's given is
+	// only checked.
 	var text strings.Builder
-	if detected := spoken(segments); detected != "" || strings.EqualFold(language, "auto") {
-		language = detected
+	language := spoken(segments)
+	if language == "" && t.kind == schema.CapabilityTranslate {
+		language = "en"
 	}
 	t.result = &schema.Transcription{Task: string(t.kind), Language: language, Segments: segments}
 	for _, segment := range segments {
