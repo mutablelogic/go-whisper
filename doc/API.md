@@ -47,7 +47,7 @@ curl -F model=ggml-tiny.en -F audio=@samples/jfk.wav localhost:8081/api/translat
 | Request | Description |
 | --- | --- |
 | `POST /api/speak` | Speak text, streaming the audio as it's made |
-| `GET /api/voice` | List stored voices. Query: `language`, `offset`, `limit` |
+| `GET /api/voice` | List voices: the models' own and stored ones, each with its `models`. Query: `model`, `language`, `offset`, `limit` |
 | `POST /api/voice` | Store a voice, from a clip of 3 to 30 seconds |
 | `GET /api/voice/{name}` | Get a stored voice |
 | `PATCH /api/voice/{name}` | Replace a stored voice's `description`, `transcript` and `language` |

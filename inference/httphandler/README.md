@@ -78,7 +78,12 @@ Speak text, and stream the audio as it's made.
 
 ### GET /voice
 
-List the stored voices, in the order of their names, a page at a time. A page has at most `limit` voices, starting at `offset`, and `count` is the number which match. Filter by `language`.
+List the voices models speak in, in the order of their names, a page at a time. A page has at most `limit` voices, starting at `offset`, and `count` is the number which match.
+
+- A voice is one of a model's own, from its catalog, or a stored voice, which has a `file`. A model's own comes before a stored voice with its name.
+- Each has the `models` which speak in it. A stored voice's are the models which `clone`, and speak its language.
+- Filter by `model`, the voices it speaks in, and `language`. A model's own voices are in its languages.
+- Returns 404 if no engine has the model.
 
 ### POST /voice
 

@@ -21,7 +21,7 @@ import (
 
 type SpeakCommands struct {
 	Speak       SpeakCmd       `cmd:"" name:"speak" help:"Speak text, writing the audio as it's spoken." group:"SPEECH"`
-	VoiceList   VoiceListCmd   `cmd:"" name:"voices" help:"List the stored voices, which models which clone voices speak in." group:"SPEECH"`
+	VoiceList   VoiceListCmd   `cmd:"" name:"voices" help:"List the voices models speak in: their own, and stored voices, which models which clone voices speak in." group:"SPEECH"`
 	VoiceGet    VoiceGetCmd    `cmd:"" name:"voice" help:"Get a stored voice." group:"SPEECH"`
 	VoiceCreate VoiceCreateCmd `cmd:"" name:"voice-create" help:"Store a voice, from a clip of 3 to 30 seconds of someone speaking." group:"SPEECH"`
 	VoiceUpdate VoiceUpdateCmd `cmd:"" name:"voice-update" help:"Replace a stored voice's description, transcript and language." group:"SPEECH"`
@@ -193,7 +193,7 @@ func (cmd *VoiceDeleteCmd) Run(ctx server.Cmd) error {
 // TABLE
 
 func (voiceRow) Header() []string {
-	return []string{"Name", "Language", "Duration", "Description", "Created"}
+	return []string{"Name", "Models", "Language", "Duration", "Description", "Created"}
 }
 
 func (voiceRow) Width(int) int {
@@ -205,12 +205,20 @@ func (v voiceRow) Cell(col int) tui.CellText {
 	case 0:
 		return v.Name
 	case 1:
-		return v.Language
+		return strings.Join(v.Models, ", ")
 	case 2:
-		return fmt.Sprintf("%.1fs", v.Duration)
+		return v.Language
 	case 3:
-		return v.Description
+		if v.File == "" {
+			return "" // A model's own voice
+		}
+		return fmt.Sprintf("%.1fs", v.Duration)
 	case 4:
+		return v.Description
+	case 5:
+		if v.CreatedAt.IsZero() {
+			return ""
+		}
 		return v.CreatedAt.Local().Format(time.DateTime)
 	default:
 		return ""

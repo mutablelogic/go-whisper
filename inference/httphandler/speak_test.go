@@ -142,8 +142,13 @@ func Test_Voice_001(t *testing.T) {
 	// Listed, got and updated
 	status, data = do(t, http.MethodGet, url, "", nil)
 	if assert.Equal(http.StatusOK, status) {
-		assert.EqualValues(1, decode[schema.VoiceList](t, data).Count)
+		list := decode[schema.VoiceList](t, data)
+		if assert.EqualValues(1, list.Count) && assert.Len(list.Body, 1) {
+			assert.Equal([]string{test.ModelSpeaker}, list.Body[0].Models, "the models which clone it")
+		}
 	}
+	status, _ = do(t, http.MethodGet, url+"?model=missing", "", nil)
+	assert.Equal(http.StatusNotFound, status)
 	status, data = do(t, http.MethodPatch, url+"/jfk", "application/json", strings.NewReader(`{"description":"A president","transcript":"ask not"}`))
 	if assert.Equal(http.StatusOK, status, string(data)) {
 		assert.Equal("A president", decode[schema.Voice](t, data).Description)

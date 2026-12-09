@@ -20,6 +20,7 @@ func (r ModelListRequest) Query() url.Values {
 // aren't set
 func (r VoiceListRequest) Query() url.Values {
 	values := page(r.Offset, r.Limit)
+	set(values, "model", r.Model)
 	set(values, "language", r.Language)
 	return values
 }

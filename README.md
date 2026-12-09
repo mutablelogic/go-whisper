@@ -100,7 +100,7 @@ The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make 
 | `transcribe <model> <file>` | Transcribe audio, a segment a line; `-` reads standard input (`--language`, `--prompt`, `--temperature`, `--diarize`) |
 | `translate <model> <file>` | Translate audio into English |
 | `speak <model> <text>` | Speak text to `--out`, or standard output when it isn't a terminal; `-` reads standard input (`--voice`, `--language`, `--speed`, `--seed`, `--format wav\|pcm`) |
-| `voices` | List stored voices (`--language`, `--offset`, `--limit`) |
+| `voices` | List voices, the models' own and stored ones, with their models (`--model`, `--language`, `--offset`, `--limit`) |
 | `voice <name>` | Get a stored voice |
 | `voice-create <name> <file>` | Store a voice from a 3 to 30 second clip (`--transcript`, `--language`, `--description`) |
 | `voice-update <name>` | Replace a stored voice's transcript, language and description |

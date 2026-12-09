@@ -36,18 +36,20 @@ type voiceForm struct {
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
+// voiceHandlers lists the models' voices, and the stored voices, which are
+// stored, got, updated and deleted when there's a store of them
 func voiceHandlers(manager *inference.Manager, router *httprouter.Router, documentation *openapi.MarkdownDoc) error {
 	voices := manager.Voices()
 	if voices == nil {
-		return nil
+		return voiceListHandler(manager, nil, router, documentation)
 	}
 	return errors.Join(
-		voiceListHandler(voices, router, documentation),
+		voiceListHandler(manager, voices, router, documentation),
 		voiceGetHandler(voices, router, documentation),
 	)
 }
 
-func voiceListHandler(voices *voice.Manager, router *httprouter.Router, documentation *openapi.MarkdownDoc) error {
+func voiceListHandler(manager *inference.Manager, voices *voice.Manager, router *httprouter.Router, documentation *openapi.MarkdownDoc) error {
 	return router.Register("voice", nil, func(item httprequest.PathItem) {
 		item.Tag("Speech")
 
@@ -56,7 +58,7 @@ func voiceListHandler(voices *voice.Manager, router *httprouter.Router, document
 			var req schema.VoiceListRequest
 			if err := httprequest.Query(r.URL.Query(), &req); err != nil {
 				httpError(w, httpresponse.ErrBadRequest.With(err.Error()))
-			} else if list, err := voices.ListVoices(r.Context(), req); err != nil {
+			} else if list, err := manager.ListVoices(r.Context(), req); err != nil {
 				httpError(w, err)
 			} else {
 				httpresponse.JSON(w, http.StatusOK, httprequest.Indent(r), list)
@@ -67,7 +69,11 @@ func voiceListHandler(voices *voice.Manager, router *httprouter.Router, document
 			op.Query(jsonschema.MustFor[schema.VoiceListRequest]())
 			op.JSONResponse(http.StatusOK, jsonschema.MustFor[schema.VoiceList](), "List of voices")
 			op.ErrorResponse(http.StatusBadRequest, "Invalid request")
+			op.ErrorResponse(http.StatusNotFound, "No engine has the model")
 		})
+		if voices == nil {
+			return
+		}
 
 		// POST, with the clip as the body, and the values in the query, or
 		// a file in a form, after the values
