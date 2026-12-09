@@ -91,6 +91,17 @@ func (e *Engine) SetCapabilities(id string, capabilities ...schema.Capability) {
 	}
 }
 
+// SetLanguages sets the languages a model speaks
+func (e *Engine) SetLanguages(id string, languages ...string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i := range e.models {
+		if e.models[i].Id == id {
+			e.models[i].Languages = languages
+		}
+	}
+}
+
 // SetFiles sets where a model's files are pulled from
 func (e *Engine) SetFiles(id string, files ...schema.ModelFile) {
 	e.mu.Lock()

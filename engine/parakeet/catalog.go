@@ -49,7 +49,24 @@ func (e *Engine) Catalog(ctx context.Context) (_ []schema.Model, err error) {
 	for i, model := range models {
 		model.Capabilities = slices.Clone(model.Capabilities)
 		model.Files = slices.Clone(model.Files)
+		model.Languages = slices.Clone(model.Languages)
 		result[i] = model
 	}
 	return result, nil
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+// languages returns the languages a model speaks, from the catalog, as a
+// model pulled before they were in it has none
+func languages(model *schema.Model) []string {
+	if models, err := catalog(); err == nil {
+		for _, m := range models {
+			if m.Id == model.Id && len(m.Languages) > 0 {
+				return slices.Clone(m.Languages)
+			}
+		}
+	}
+	return slices.Clone(model.Languages)
 }

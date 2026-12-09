@@ -22,7 +22,7 @@ type Model struct {
 	OwnedBy      string       `json:"owned_by,omitempty"`     // The engine which this model belongs to
 	Capabilities []Capability `json:"capabilities,omitempty"` // What the model can do
 	Voices       []string     `json:"voices,omitempty"`       // A speaker's own voices, the first its default
-	Languages    []string     `json:"languages,omitempty"`    // Languages a speaker speaks, as two-letter codes
+	Languages    []string     `json:"languages,omitempty"`    // Languages it speaks, as codes, or empty when they aren't known
 	Files        []ModelFile  `json:"files,omitempty"`
 	Path         string       `json:"path,omitempty"`     // Its folder in the cache once pulled, such as ggerganov/whisper.cpp/ggml-base
 	PulledAt     time.Time    `json:"pulled_at,omitzero"` // When it was pulled

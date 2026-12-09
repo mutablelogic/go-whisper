@@ -37,8 +37,8 @@ var onRun func(samples []float32)
 
 // Transcribe reads audio from r, and calls fn with each segment of text in
 // the audio's language. Parakeet detects the language, and can't be told
-// it, or report it, so a language other than auto is an error, and the
-// segments have none. Parakeet has no prompt or temperature, so they're
+// it, or report it, so a language is only checked against those it speaks,
+// and the segments have none. Parakeet has no prompt or temperature, so they're
 // ignored, and it doesn't diarize.
 func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) (err error) {
 	ctx, endSpan := otel.StartSpan(m.opts.Tracer(), ctx, "parakeet.Transcribe",
@@ -46,9 +46,10 @@ func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.Transcri
 	)
 	defer func() { endSpan(err) }()
 
-	// Parakeet detects the language, so it can't be set
-	if req.Language != nil && *req.Language != "" && !strings.EqualFold(*req.Language, "auto") {
-		return httpresponse.ErrBadRequest.Withf("model detects the language, so it can't be set to %q", *req.Language)
+	// Parakeet detects the language, so one it speaks is accepted, and not
+	// passed on
+	if req.Language != nil && !(schema.Model{Languages: m.languages}).Speaks(*req.Language) {
+		return httpresponse.ErrBadRequest.Withf("model doesn't speak %q", *req.Language)
 	}
 	if req.Diarize != nil && *req.Diarize {
 		return httpresponse.ErrBadRequest.With("model can't diarize")
