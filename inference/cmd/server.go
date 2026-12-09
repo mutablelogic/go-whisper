@@ -19,6 +19,7 @@ import (
 	whisper "github.com/mutablelogic/go-whisper/engine/whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
 	httphandler "github.com/mutablelogic/go-whisper/inference/httphandler"
+	ggml "github.com/mutablelogic/go-whisper/sys/ggml"
 	task "github.com/mutablelogic/go-whisper/task"
 	errgroup "golang.org/x/sync/errgroup"
 )
@@ -57,6 +58,7 @@ var vads = map[string]whisper.VAD{
 // manager, whose model cache is in the command's data folder, with the
 // command's tracer, and its client options for pulling models, such as
 // logging them when it's debugging, and whose tasks the task manager runs.
+// The native libraries log to the command's logger, at debug level.
 // It registers the manager's HTTP API with the server, when it isn't nil,
 // and calls the function with the manager, and the command, whose context
 // is cancelled when the manager stops running with an error. The manager
@@ -72,6 +74,12 @@ func (flags *Flags) WithInferenceManager(ctx server.Cmd, runner *cmd.RunServer, 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+
+	// The native libraries' logs, at debug level, which shows with --debug
+	ggml.SetLog(func(_ ggml.LogLevel, source, text string) {
+		ctx.Logger().DebugContext(ctx.Context(), text, "source", source)
+	})
+	defer ggml.SetLog(nil)
 
 	// The engines, and the manager
 	engines, err := flags.engines(ctx, dir)
