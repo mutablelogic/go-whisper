@@ -3,6 +3,7 @@ package llamacpp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -34,6 +35,9 @@ const maxChunk = 300
 // memory bounded: a model trained with more, such as Qwen3-TTS, with
 // 32768, would need gigabytes for each request. It's minutes of speech.
 const maxContext = 4096
+
+// maxListed is the most voices an error lists
+const maxListed = 5
 
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
@@ -125,8 +129,10 @@ func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper
 	case req.Voice != "" && info.Template:
 		// A voice which isn't predefined goes to the model's template
 		params.Voice = req.Voice
+	case req.Voice != "" && len(info.Voices) == 0:
+		return result, httpresponse.ErrBadRequest.Withf("model %q has one voice, so takes no voice name", m.id)
 	case req.Voice != "":
-		return result, httpresponse.ErrBadRequest.Withf("model has no voice %q: it has %q", req.Voice, info.Voices)
+		return result, httpresponse.ErrBadRequest.Withf("model %q has no voice %q: its voices are %s", m.id, req.Voice, voiceList(info.Voices))
 	case info.SpeakerRef && len(info.Voices) == 0:
 		return result, httpresponse.ErrBadRequest.Withf("model %q speaks only in cloned voices", m.id)
 	}
@@ -248,4 +254,17 @@ func contextSize(train int32) uint32 {
 		return maxContext
 	}
 	return uint32(min(train, maxContext))
+}
+
+// voiceList returns the voices as English, "a, b and c", the first
+// maxListed of them, and how many more there are
+func voiceList(voices []string) string {
+	switch n := len(voices); {
+	case n == 1:
+		return voices[0]
+	case n <= maxListed:
+		return strings.Join(voices[:n-1], ", ") + " and " + voices[n-1]
+	default:
+		return strings.Join(voices[:maxListed], ", ") + fmt.Sprintf(" and %d more", n-maxListed)
+	}
 }

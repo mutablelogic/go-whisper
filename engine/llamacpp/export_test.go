@@ -15,3 +15,6 @@ var Sentences = sentences
 
 // Chunks is chunks, for the tests
 var Chunks = chunks
+
+// VoiceList is voiceList, for the tests
+var VoiceList = voiceList

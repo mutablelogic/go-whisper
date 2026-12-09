@@ -108,6 +108,14 @@ func Test_Speak_001(t *testing.T) {
 	t.Log(result)
 }
 
+func Test_VoiceList(t *testing.T) {
+	assert := assert.New(t)
+	assert.Equal("M2", llamacpp.VoiceList([]string{"M2"}))
+	assert.Equal("M2 and F2", llamacpp.VoiceList([]string{"M2", "F2"}))
+	assert.Equal("a, b and c", llamacpp.VoiceList([]string{"a", "b", "c"}))
+	assert.Equal("a, b, c, d, e and 2 more", llamacpp.VoiceList([]string{"a", "b", "c", "d", "e", "f", "g"}))
+}
+
 func Test_Speak_002(t *testing.T) {
 	// A voice of the model's is spoken, one which isn't goes to its
 	// template, when it has one, or is refused, and so is a request without
@@ -129,7 +137,9 @@ func Test_Speak_002(t *testing.T) {
 	assert.NoError(speak(model, schema.SpeakRequest{Speed: 1.5}))
 	assert.ErrorIs(speak(model, schema.SpeakRequest{Speed: -1}), httpresponse.ErrBadRequest)
 	assert.ErrorIs(speak(model, schema.SpeakRequest{Text: " "}), httpresponse.ErrBadRequest)
-	assert.ErrorIs(speak(load(t, soprano), schema.SpeakRequest{Voice: "nobody"}), httpresponse.ErrBadRequest, "no template")
+	err := speak(load(t, soprano), schema.SpeakRequest{Voice: "nobody"})
+	assert.ErrorIs(err, httpresponse.ErrBadRequest, "no template")
+	assert.ErrorContains(err, "has one voice")
 }
 
 func Test_Speak_005(t *testing.T) {
