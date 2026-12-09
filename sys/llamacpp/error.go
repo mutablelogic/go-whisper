@@ -6,6 +6,7 @@ package llamacpp
 import "C"
 import (
 	"fmt"
+	"runtime"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -50,6 +51,14 @@ func (e Err) With(args ...any) error {
 
 ///////////////////////////////////////////////////////////////////////////////
 // HELPERS
+
+// pin locks the goroutine to its thread until the returned function is
+// called. The C code's error is thread-local, so a function which may read
+// it is pinned from its native call until then: defer pin()()
+func pin() func() {
+	runtime.LockOSThread()
+	return runtime.UnlockOSThread
+}
 
 // getLastError returns the C code's last error, which is an internal error
 func getLastError() error {

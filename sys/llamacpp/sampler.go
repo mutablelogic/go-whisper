@@ -86,6 +86,8 @@ func GreedySamplerParams() SamplerParams {
 
 // NewSampler creates a sampler chain with the given parameters
 func NewSampler(model *Model, params SamplerParams) (*Sampler, error) {
+	defer pin()()
+	defer runtime.KeepAlive(model)
 	if model == nil || model.handle == nil {
 		return nil, ErrInvalidModel
 	}
@@ -134,6 +136,9 @@ func (s *Sampler) Close() error {
 // Sample selects the next token from the context at position idx
 // idx is typically the last position where tokens were added
 func (s *Sampler) Sample(ctx *Context, idx int32) (Token, error) {
+	defer pin()()
+	defer runtime.KeepAlive(s)
+	defer runtime.KeepAlive(ctx)
 	if s.handle == nil {
 		return -1, ErrInvalidContext
 	}
@@ -151,6 +156,7 @@ func (s *Sampler) Sample(ctx *Context, idx int32) (Token, error) {
 
 // Accept records a token for repetition penalty tracking
 func (s *Sampler) Accept(token Token) {
+	defer runtime.KeepAlive(s)
 	if s.handle != nil {
 		C.llama_go_sampler_accept(s.handle, C.int32_t(token))
 	}
@@ -158,6 +164,7 @@ func (s *Sampler) Accept(token Token) {
 
 // Reset clears the sampler state
 func (s *Sampler) Reset() {
+	defer runtime.KeepAlive(s)
 	if s.handle != nil {
 		C.llama_go_sampler_reset(s.handle)
 	}
@@ -165,6 +172,7 @@ func (s *Sampler) Reset() {
 
 // ChainLength returns the number of samplers in the chain
 func (s *Sampler) ChainLength() int32 {
+	defer runtime.KeepAlive(s)
 	if s.handle == nil {
 		return 0
 	}
@@ -204,6 +212,7 @@ func (sc *SamplerChain) Close() error {
 
 // AddGreedy adds a greedy sampler (always pick highest probability)
 func (sc *SamplerChain) AddGreedy() {
+	defer runtime.KeepAlive(sc)
 	if sc.handle != nil {
 		C.llama_go_sampler_chain_add(sc.handle, C.llama_go_sampler_init_greedy())
 	}
@@ -211,6 +220,7 @@ func (sc *SamplerChain) AddGreedy() {
 
 // AddDist adds a random distribution sampler
 func (sc *SamplerChain) AddDist(seed uint32) {
+	defer runtime.KeepAlive(sc)
 	if sc.handle != nil {
 		C.llama_go_sampler_chain_add(sc.handle, C.llama_go_sampler_init_dist(C.uint32_t(seed)))
 	}
@@ -218,6 +228,7 @@ func (sc *SamplerChain) AddDist(seed uint32) {
 
 // AddTopK adds top-K filtering
 func (sc *SamplerChain) AddTopK(k int32) {
+	defer runtime.KeepAlive(sc)
 	if sc.handle != nil {
 		C.llama_go_sampler_chain_add(sc.handle, C.llama_go_sampler_init_top_k(C.int32_t(k)))
 	}
@@ -225,6 +236,7 @@ func (sc *SamplerChain) AddTopK(k int32) {
 
 // AddTopP adds top-P (nucleus) filtering
 func (sc *SamplerChain) AddTopP(p float32, minKeep int) {
+	defer runtime.KeepAlive(sc)
 	if sc.handle != nil {
 		C.llama_go_sampler_chain_add(sc.handle, C.llama_go_sampler_init_top_p(C.float(p), C.size_t(minKeep)))
 	}
@@ -232,6 +244,7 @@ func (sc *SamplerChain) AddTopP(p float32, minKeep int) {
 
 // AddMinP adds min-P filtering
 func (sc *SamplerChain) AddMinP(p float32, minKeep int) {
+	defer runtime.KeepAlive(sc)
 	if sc.handle != nil {
 		C.llama_go_sampler_chain_add(sc.handle, C.llama_go_sampler_init_min_p(C.float(p), C.size_t(minKeep)))
 	}
@@ -239,6 +252,7 @@ func (sc *SamplerChain) AddMinP(p float32, minKeep int) {
 
 // AddTemp adds temperature scaling
 func (sc *SamplerChain) AddTemp(temp float32) {
+	defer runtime.KeepAlive(sc)
 	if sc.handle != nil {
 		C.llama_go_sampler_chain_add(sc.handle, C.llama_go_sampler_init_temp(C.float(temp)))
 	}
@@ -247,6 +261,7 @@ func (sc *SamplerChain) AddTemp(temp float32) {
 // AddPenalties adds repetition/frequency/presence penalties, for a model
 // with nVocab tokens in its vocabulary (see Model.VocabSize)
 func (sc *SamplerChain) AddPenalties(nVocab, lastN int32, repeat, freq, presence float32) {
+	defer runtime.KeepAlive(sc)
 	if sc.handle != nil {
 		C.llama_go_sampler_chain_add(sc.handle, C.llama_go_sampler_init_penalties(
 			C.int32_t(nVocab),
@@ -260,6 +275,9 @@ func (sc *SamplerChain) AddPenalties(nVocab, lastN int32, repeat, freq, presence
 
 // Sample selects the next token
 func (sc *SamplerChain) Sample(ctx *Context, idx int32) (Token, error) {
+	defer pin()()
+	defer runtime.KeepAlive(sc)
+	defer runtime.KeepAlive(ctx)
 	if sc.handle == nil {
 		return -1, ErrInvalidContext
 	}
@@ -277,6 +295,7 @@ func (sc *SamplerChain) Sample(ctx *Context, idx int32) (Token, error) {
 
 // Accept records a token for penalty tracking
 func (sc *SamplerChain) Accept(token Token) {
+	defer runtime.KeepAlive(sc)
 	if sc.handle != nil {
 		C.llama_go_sampler_accept(sc.handle, C.int32_t(token))
 	}
@@ -284,6 +303,7 @@ func (sc *SamplerChain) Accept(token Token) {
 
 // Reset clears sampler state
 func (sc *SamplerChain) Reset() {
+	defer runtime.KeepAlive(sc)
 	if sc.handle != nil {
 		C.llama_go_sampler_reset(sc.handle)
 	}
@@ -291,100 +311,9 @@ func (sc *SamplerChain) Reset() {
 
 // Length returns the number of samplers in the chain
 func (sc *SamplerChain) Length() int32 {
+	defer runtime.KeepAlive(sc)
 	if sc.handle == nil {
 		return 0
 	}
 	return int32(C.llama_go_sampler_chain_n(sc.handle))
-}
-
-///////////////////////////////////////////////////////////////////////////////
-// ADVANCED SAMPLERS
-
-// XTCSampler excludes top choices for diversity
-type XTCSampler struct {
-	Sampler
-}
-
-// XTCParams configures XTC (Exclude Top Choices) sampling
-type XTCParams struct {
-	Probability float32 // Probability threshold (0.0-1.0)
-	Threshold   float32 // Logit threshold
-	MinKeep     int     // Minimum tokens to keep
-	Seed        uint32  // Random seed
-}
-
-// DefaultXTCParams returns sensible XTC defaults
-func DefaultXTCParams() XTCParams {
-	return XTCParams{
-		Probability: 0.0,
-		Threshold:   0.1,
-		MinKeep:     1,
-		Seed:        0,
-	}
-}
-
-// NewXTCSampler creates an XTC sampler for diversity
-func NewXTCSampler(params XTCParams) (*XTCSampler, error) {
-	handle := C.llama_go_sampler_init_xtc(
-		C.float(params.Probability),
-		C.float(params.Threshold),
-		C.size_t(params.MinKeep),
-		C.uint32_t(params.Seed),
-	)
-	if handle == nil {
-		return nil, getLastError()
-	}
-
-	s := &XTCSampler{
-		Sampler: Sampler{handle: handle},
-	}
-
-	runtime.SetFinalizer(s, func(s *XTCSampler) {
-		s.Close()
-	})
-
-	return s, nil
-}
-
-// MirostatV2Sampler uses simplified Mirostat algorithm
-type MirostatV2Sampler struct {
-	Sampler
-}
-
-// MirostatV2Params configures Mirostat v2 sampling
-type MirostatV2Params struct {
-	Seed uint32  // Random seed
-	Tau  float32 // Target cross-entropy (higher = more random)
-	Eta  float32 // Learning rate for mu updates
-}
-
-// DefaultMirostatV2Params returns sensible Mirostat v2 defaults
-func DefaultMirostatV2Params() MirostatV2Params {
-	return MirostatV2Params{
-		Seed: 0,
-		Tau:  5.0,
-		Eta:  0.1,
-	}
-}
-
-// NewMirostatV2Sampler creates a Mirostat v2 sampler
-func NewMirostatV2Sampler(params MirostatV2Params) (*MirostatV2Sampler, error) {
-	handle := C.llama_go_sampler_init_mirostat_v2(
-		C.uint32_t(params.Seed),
-		C.float(params.Tau),
-		C.float(params.Eta),
-	)
-	if handle == nil {
-		return nil, getLastError()
-	}
-
-	s := &MirostatV2Sampler{
-		Sampler: Sampler{handle: handle},
-	}
-
-	runtime.SetFinalizer(s, func(s *MirostatV2Sampler) {
-		s.Close()
-	})
-
-	return s, nil
 }

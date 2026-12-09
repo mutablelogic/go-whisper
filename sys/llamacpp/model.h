@@ -6,6 +6,7 @@ extern "C" {
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 ///////////////////////////////////////////////////////////////////////////////
 // MODEL CACHE
@@ -41,7 +42,7 @@ int32_t llama_go_model_n_vocab(void* model);       // Vocabulary size
 
 // Get model metadata
 // Returns NULL if key not found
-const char* llama_go_model_meta_val_str(void* model, const char* key);
+int32_t llama_go_model_meta_val_str(void* model, const char* key, char* buf, size_t size);
 
 // Get chat template from model metadata
 // template_name can be NULL for default, or a specific name like "tool_use"
@@ -54,7 +55,6 @@ struct llama_model* llama_go_model_get_llama_model(void* model);
 
 // Cache management
 int32_t llama_go_model_cache_count(void);  // Number of cached models
-void llama_go_model_cache_clear(void);     // Clear all cached models (releases refs)
 
 #ifdef __cplusplus
 }

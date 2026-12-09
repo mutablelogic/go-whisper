@@ -1,12 +1,29 @@
 package llamacpp_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/mutablelogic/go-whisper/sys/llamacpp"
 )
+
+// freshModelPath returns a new path to the test model, so loading it
+// misses the model cache and logs
+func freshModelPath(t *testing.T) string {
+	t.Helper()
+	target, err := filepath.Abs(testModelPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "model.gguf")
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
 
 func TestLogLevelString(t *testing.T) {
 	tests := []struct {
@@ -52,7 +69,6 @@ func TestSetLogLevel(t *testing.T) {
 }
 
 func TestSetLogCallback(t *testing.T) {
-	llamacpp.ClearCache()
 
 	var mu sync.Mutex
 	var messages []string
@@ -64,7 +80,7 @@ func TestSetLogCallback(t *testing.T) {
 	})
 
 	// Load a model to generate log output
-	modelPath := testModelPath(t)
+	modelPath := freshModelPath(t)
 	params := llamacpp.DefaultModelParams()
 
 	model, err := llamacpp.LoadModel(modelPath, params)
@@ -88,8 +104,6 @@ func TestSetLogCallback(t *testing.T) {
 }
 
 func TestLogCallbackFiltering(t *testing.T) {
-	llamacpp.ClearCache()
-
 	// Set to only capture warnings and errors
 	llamacpp.SetLogLevel(llamacpp.LogLevelWarn)
 
@@ -98,12 +112,15 @@ func TestLogCallbackFiltering(t *testing.T) {
 
 	llamacpp.SetLogCallback(func(level llamacpp.LogLevel, message string) {
 		mu.Lock()
+		if level < llamacpp.LogLevelWarn {
+			t.Errorf("got a %v message at WARN: %q", level, message)
+		}
 		messages = append(messages, message)
 		mu.Unlock()
 	})
 
 	// Load a model - most output is INFO level
-	modelPath := testModelPath(t)
+	modelPath := freshModelPath(t)
 	params := llamacpp.DefaultModelParams()
 
 	model, err := llamacpp.LoadModel(modelPath, params)
@@ -124,16 +141,22 @@ func TestLogCallbackFiltering(t *testing.T) {
 }
 
 func TestDisableLogging(t *testing.T) {
-	llamacpp.ClearCache()
+	defer llamacpp.SetLogCallback(nil)
+	defer llamacpp.SetLogLevel(llamacpp.LogLevelInfo)
 
-	// Disable all logging
+	// Disable all logging, then capture what still arrives
 	llamacpp.DisableLogging()
 
 	var mu sync.Mutex
 	var messages []string
+	llamacpp.SetLogCallback(func(level llamacpp.LogLevel, message string) {
+		mu.Lock()
+		messages = append(messages, message)
+		mu.Unlock()
+	})
 
 	// Load a model
-	modelPath := testModelPath(t)
+	modelPath := freshModelPath(t)
 	params := llamacpp.DefaultModelParams()
 
 	model, err := llamacpp.LoadModel(modelPath, params)
@@ -157,7 +180,6 @@ func TestDisableLogging(t *testing.T) {
 }
 
 func TestLogCallbackContent(t *testing.T) {
-	llamacpp.ClearCache()
 	llamacpp.SetLogLevel(llamacpp.LogLevelInfo)
 
 	var mu sync.Mutex
@@ -172,7 +194,7 @@ func TestLogCallbackContent(t *testing.T) {
 	})
 
 	// Load a model
-	modelPath := testModelPath(t)
+	modelPath := freshModelPath(t)
 	params := llamacpp.DefaultModelParams()
 
 	model, err := llamacpp.LoadModel(modelPath, params)
