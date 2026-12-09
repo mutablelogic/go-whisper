@@ -9,6 +9,7 @@ import (
 	otel "github.com/mutablelogic/go-client/pkg/otel"
 	server "github.com/mutablelogic/go-server"
 	httpclient "github.com/mutablelogic/go-whisper/httpclient"
+	term "golang.org/x/term"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -50,4 +51,13 @@ func WithClient(ctx server.Cmd, span string, fn func(context.Context, *httpclien
 	parent, endSpan := otel.StartSpan(ctx.Tracer(), ctx.Context(), span)
 	defer func() { endSpan(err) }()
 	return fn(parent, client)
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE FUNCTIONS
+
+// isTerminal returns true when the writer is a terminal
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
 }

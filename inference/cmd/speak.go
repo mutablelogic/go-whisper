@@ -33,13 +33,13 @@ type SpeakCommands struct {
 
 type SpeakCmd struct {
 	Name     string   `arg:"" name:"model-or-voice" help:"Model id, such as Kokoro-82M-F32, or a voice, such as af_heart, which a model speaks in."`
-	Text     []string `arg:"" name:"text" help:"Text to speak, or - for standard input."`
+	Text     []string `arg:"" name:"text" help:"Text to speak, or - for standard input, or @ and a file's path."`
 	Model    string   `name:"model" help:"Model which speaks in the voice, rather than the first of its models which is pulled."`
 	Language string   `name:"language" help:"Language of the text (two-letter code)."`
 	Speed    float32  `name:"speed" help:"Speed of the speech, where 1 is the model's pace."`
 	Seed     *uint32  `name:"seed" help:"Seed of the sampling, or a random one."`
 	Format   string   `name:"format" enum:"wav,pcm" default:"wav" help:"Format of the audio: wav, or pcm, signed 16-bit little-endian samples (${enum})."`
-	Out      string   `name:"out" short:"o" help:"File to write the audio to, or standard output when it isn't a terminal."`
+	Out      string   `name:"out" short:"o" help:"File to write the audio to, or - for standard output, which is the default when it isn't a terminal."`
 }
 
 type VoiceListCmd struct {
@@ -75,27 +75,27 @@ type voiceRow struct {
 
 // Run speaks the text, writing the audio to the file, or standard output
 func (cmd *SpeakCmd) Run(ctx server.Cmd) error {
-	text := strings.Join(cmd.Text, " ")
-	if text == "-" {
-		data, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			return err
-		}
-		text = string(data)
+	text, err := cmd.text()
+	if err != nil {
+		return err
 	}
 
-	// The audio goes to the file, or to standard output when it isn't a
-	// terminal
+	// The audio goes to the file, or standard output for -, or when there's
+	// no file and it isn't a terminal
 	var w io.Writer = stdout
-	if cmd.Out != "" {
+	switch cmd.Out {
+	case "-":
+	case "":
+		if isTerminal(stdout) {
+			return httpresponse.ErrBadRequest.With("the output is a terminal: write the audio to a file with --out, or - for standard output")
+		}
+	default:
 		f, err := os.Create(cmd.Out)
 		if err != nil {
 			return err
 		}
 		defer f.Close()
 		w = f
-	} else if ctx.IsTerm() > 0 {
-		return httpresponse.ErrBadRequest.With("the output is a terminal: write the audio to a file with --out")
 	}
 	width := ctx.IsTerm()
 	req := schema.SpeakRequest{Text: text, Language: cmd.Language, Speed: cmd.Speed, Seed: cmd.Seed, Format: cmd.Format}
@@ -109,6 +109,23 @@ func (cmd *SpeakCmd) Run(ctx server.Cmd) error {
 		_, err = client.Speak(ctx, req, w)
 		return err
 	})
+}
+
+// text returns the text to speak: its arguments, or standard input for -,
+// or a file's contents for @ and its path
+func (cmd *SpeakCmd) text() (string, error) {
+	text := strings.Join(cmd.Text, " ")
+	var data []byte
+	var err error
+	switch {
+	case text == "-":
+		data, err = io.ReadAll(os.Stdin)
+	case len(cmd.Text) == 1 && strings.HasPrefix(text, "@") && len(text) > 1:
+		data, err = os.ReadFile(text[1:])
+	default:
+		return text, nil
+	}
+	return string(data), err
 }
 
 // resolve returns the model and voice to speak in: the name is a model, in
