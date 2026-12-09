@@ -85,6 +85,7 @@ func Test_Catalog_001(t *testing.T) {
 	}
 	assert.True(ids[tinyVoca.id])
 	assert.True(ids[soprano.id])
+	assert.True(ids["Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M"])
 }
 
 func Test_Speak_001(t *testing.T) {
@@ -125,6 +126,21 @@ func Test_Speak_002(t *testing.T) {
 	assert.ErrorIs(speak(model, schema.SpeakRequest{Speed: -1}), httpresponse.ErrBadRequest)
 	assert.ErrorIs(speak(model, schema.SpeakRequest{Text: " "}), httpresponse.ErrBadRequest)
 	assert.ErrorIs(speak(load(t, soprano), schema.SpeakRequest{Voice: "nobody"}), httpresponse.ErrBadRequest, "no template")
+}
+
+func Test_Speak_005(t *testing.T) {
+	// A model has its own voices, and a model which doesn't clone voices
+	// refuses a clip
+	assert := assert.New(t)
+	model := load(t, tinyVoca)
+	voices, clones := model.Voices()
+	assert.Equal([]string{"M2", "F2"}, voices)
+	assert.False(clones)
+	_, err := model.Speak(context.Background(), schema.SpeakRequest{Text: "Hello", Clip: &schema.VoiceClip{Path: "../../samples/jfk.wav"}}, nil)
+	assert.ErrorIs(err, httpresponse.ErrBadRequest)
+	voices, clones = load(t, soprano).Voices()
+	assert.Empty(voices)
+	assert.False(clones)
 }
 
 func Test_Speak_003(t *testing.T) {

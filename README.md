@@ -101,6 +101,7 @@ The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make 
 - [`inference`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/inference) has the manager of the engines, which makes tasks, such as transcribe and translate, of requests: it loads each request's model with the engine which has it
 - [`test`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/test) has fakes for tests: an engine, a task context and a reader
 - [`model`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/model) caches models on disk, pulled from Hugging Face
+- [`voice`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/voice) stores voices, clips which text to speech models clone
 - [`task`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/task) runs tasks, and keeps their records in a store
 - `inference/httphandler` is the HTTP API, and `inference/cmd` and `task/cmd` the server's flags
 - `cmd/gowhisper` is the server
