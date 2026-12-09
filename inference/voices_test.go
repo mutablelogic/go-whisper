@@ -77,6 +77,19 @@ func Test_ListVoices_001(t *testing.T) {
 		}, all)
 	}
 
+	// A model's own voices are in its language, when it has one
+	languages, err := manager.ListVoices(ctx, schema.VoiceListRequest{})
+	if assert.NoError(err) {
+		for _, v := range languages.Body {
+			switch v.Name {
+			case "af_heart", "bm_george":
+				assert.Equal("en", v.Language, v.Name)
+			case "F2", "M2":
+				assert.Empty(v.Language, v.Name)
+			}
+		}
+	}
+
 	// By model
 	voca, _, err := list(schema.VoiceListRequest{Model: "voca"})
 	if assert.NoError(err) {

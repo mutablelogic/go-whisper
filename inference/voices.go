@@ -20,7 +20,8 @@ import (
 // voices speak in, when they speak the voice's language. A voice of a
 // model's own comes before a stored voice with its name. Filtered by model,
 // and by language: a voice of a model's own is in the languages its model
-// speaks. Returns ErrNotFound when the request's model isn't one.
+// speaks, which is its language when its models have one, and the same one.
+// Returns ErrNotFound when the request's model isn't one.
 func (m *Manager) ListVoices(ctx context.Context, req schema.VoiceListRequest) (_ *schema.VoiceList, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "inference.ListVoices",
 		attribute.String("arg.req", req.String()),
@@ -41,16 +42,23 @@ func (m *Manager) ListVoices(ctx context.Context, req schema.VoiceListRequest) (
 		return !model.Can(schema.CapabilitySpeak) || (req.Model != "" && model.Id != req.Model) || !model.HasLanguage(req.Language)
 	})
 
-	// The models' own voices, in the order the models have them
+	// The models' own voices, in the order the models have them, in their
+	// models' language, when they have one, and the same one
 	var voices []*schema.Voice
 	own := make(map[string]*schema.Voice)
 	for _, model := range models {
+		language := ""
+		if len(model.Languages) == 1 {
+			language = model.Languages[0]
+		}
 		for _, name := range model.Voices {
 			voice, exists := own[name]
 			if !exists {
-				voice = &schema.Voice{Name: name}
+				voice = &schema.Voice{Name: name, VoiceMeta: schema.VoiceMeta{Language: language}}
 				own[name] = voice
 				voices = append(voices, voice)
+			} else if voice.Language != language {
+				voice.Language = ""
 			}
 			voice.Models = append(voice.Models, model.Id)
 		}

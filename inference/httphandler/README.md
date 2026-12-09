@@ -82,7 +82,7 @@ List the voices models speak in, in the order of their names, a page at a time. 
 
 - A voice is one of a model's own, from its catalog, or a stored voice, which has a `file`. A model's own comes before a stored voice with its name.
 - Each has the `models` which speak in it. A stored voice's are the models which `clone`, and speak its language.
-- Filter by `model`, the voices it speaks in, and `language`. A model's own voices are in its languages.
+- Filter by `model`, the voices it speaks in, and `language`. A model's own voices are in its languages, and have its `language` when it has one.
 - Returns 404 if no engine has the model.
 
 ### POST /voice
