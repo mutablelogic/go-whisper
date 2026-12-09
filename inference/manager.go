@@ -16,6 +16,7 @@ import (
 	model "github.com/mutablelogic/go-whisper/model"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	task "github.com/mutablelogic/go-whisper/task"
+	voice "github.com/mutablelogic/go-whisper/voice"
 	attribute "go.opentelemetry.io/otel/attribute"
 )
 
@@ -80,6 +81,11 @@ func New(dir string, tasks *task.Manager, opt ...Opt) (*Manager, error) {
 // Tasks returns the task manager
 func (m *Manager) Tasks() *task.Manager {
 	return m.tasks
+}
+
+// Voices returns the stored voices, or nil when there are none
+func (m *Manager) Voices() *voice.Manager {
+	return m.voices
 }
 
 // Cache returns the manager of the models which are pulled

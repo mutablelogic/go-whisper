@@ -18,6 +18,15 @@ func (r ModelListRequest) Query() url.Values {
 
 // Query returns the request as a URL's query, without the values which
 // aren't set
+func (r VoiceListRequest) Query() url.Values {
+	values := page(r.Offset, r.Limit)
+	set(values, "model", r.Model)
+	set(values, "language", r.Language)
+	return values
+}
+
+// Query returns the request as a URL's query, without the values which
+// aren't set
 func (r TaskListRequest) Query() url.Values {
 	values := page(r.Offset, r.Limit)
 	set(values, "state", string(r.State))

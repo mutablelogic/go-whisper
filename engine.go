@@ -52,5 +52,25 @@ type Translator interface {
 	Translate(ctx context.Context, r io.Reader, req schema.TranslateRequest, fn SegmentFn) error
 }
 
+// Speaker is an instance which turns text into speech
+type Speaker interface {
+	Instance
+
+	// Voices returns the model's own voices, the first its default, or
+	// none when it has only one
+	Voices() []string
+
+	// Speak speaks the request's text, in a voice of the model's, or a
+	// clone of the request's clip, writing the audio to w, in the request's
+	// format, as it's made. It calls fn, when it isn't nil, before each
+	// write, with what's been spoken, the samples to write included. An
+	// error from fn stops it and returns that error.
+	Speak(ctx context.Context, w io.Writer, req schema.SpeakRequest, fn ProgressFn) (schema.SpeakResult, error)
+}
+
 // SegmentFn is called with each segment
 type SegmentFn func(*schema.Segment) error
+
+// ProgressFn is called with what's been spoken: its sample rate and
+// channels, and the samples in each channel
+type ProgressFn func(schema.SpeakResult) error

@@ -69,6 +69,28 @@ func Test_Catalog_003(t *testing.T) {
 	}
 }
 
+func Test_Catalog_005(t *testing.T) {
+	// English models speak English, multilingual ones whisper.cpp's
+	// languages, with Cantonese from large-v3
+	assert := assert.New(t)
+	models, err := catalog(t)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	for _, model := range models {
+		switch {
+		case strings.Contains(model.Id, ".en"):
+			assert.Equal([]string{"en"}, model.Languages, model.Id)
+		case strings.Contains(model.Id, "large-v3"):
+			assert.Len(model.Languages, 100, model.Id)
+			assert.Contains(model.Languages, "yue", model.Id)
+		default:
+			assert.Len(model.Languages, 99, model.Id)
+			assert.NotContains(model.Languages, "yue", model.Id)
+		}
+	}
+}
+
 func Test_Catalog_004(t *testing.T) {
 	// A cancelled context returns its error
 	engine, err := whisper.New(t.TempDir())

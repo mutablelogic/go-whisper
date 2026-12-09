@@ -13,33 +13,28 @@ VERSION ?= $(shell git describe --tags --always | sed 's/^v//')
 GOWORK ?= off
 export GOWORK
 
-# Paths for building. ggml and whisper.cpp are built by the docker-cudaml
-# submodule, at the versions it pins, and FFmpeg by the go-media submodule,
-# and all are installed to PREFIX. Set PREFIX to libraries installed
-# elsewhere, such as /opt/ggml in the ml-dev image, to use them
+# Paths for building. ggml, whisper.cpp and llama.cpp are built by the
+# docker-cudaml submodule, at the versions it pins, and FFmpeg by the
+# go-media submodule, and all are installed to PREFIX. Set PREFIX to
+# libraries installed elsewhere, such as /opt/ggml in the ml-dev image, to
+# use them
 BUILD_DIR ?= build
 PREFIX ?= $(BUILD_DIR)/install
 override PREFIX := $(abspath $(PREFIX))
 CUDAML := third_party/docker-cudaml
 export PKG_CONFIG_PATH := $(PREFIX)/lib/pkgconfig
-LIBS_PC := $(PREFIX)/lib/pkgconfig/whisper.pc
+LIBS_PC := $(PREFIX)/lib/pkgconfig/whisper.pc $(PREFIX)/lib/pkgconfig/mtmd.pc
 FFMPEG_PC := $(PREFIX)/lib/pkgconfig/libavcodec.pc
 LIBFVAD_PC := $(PREFIX)/lib/pkgconfig/libfvad.pc
 # The libraries' targets, when they aren't installed. They're one graph, so
 # the submodules are checked out once with -j
-LIBS_DEP = $(if $(wildcard $(LIBS_PC)),,libs) \
+LIBS_DEP = $(if $(filter-out $(wildcard $(LIBS_PC)),$(LIBS_PC)),libs) \
 	$(if $(and $(wildcard $(FFMPEG_PC)),$(wildcard $(LIBFVAD_PC))),,libffmpeg)
 ifeq ($(OS),linux)
 export CGO_LDFLAGS := $(CGO_LDFLAGS) -Wl,-rpath,$(PREFIX)/lib
 endif
 
 # Build flags
-BUILD_MODULE := $(shell cat go.mod | head -1 | cut -d ' ' -f 2)
-BUILD_LD_FLAGS += -X $(BUILD_MODULE)/pkg/version.GitSource=${BUILD_MODULE}
-BUILD_LD_FLAGS += -X $(BUILD_MODULE)/pkg/version.GitTag=$(shell git describe --tags --always)
-BUILD_LD_FLAGS += -X $(BUILD_MODULE)/pkg/version.GitBranch=$(shell git name-rev HEAD --name-only --always)
-BUILD_LD_FLAGS += -X $(BUILD_MODULE)/pkg/version.GitHash=$(shell git rev-parse HEAD)
-BUILD_LD_FLAGS += -X $(BUILD_MODULE)/pkg/version.GoBuildTime=$(shell date -u '+%Y-%m-%dT%H:%M:%SZ')
 VERSION_PKG = github.com/mutablelogic/go-server/pkg/version
 BUILD_LD_FLAGS += -X $(VERSION_PKG).GitTag=$(shell git describe --tags --always)
 BUILD_LD_FLAGS += -X $(VERSION_PKG).GitBranch=$(shell git name-rev HEAD --name-only --always)
@@ -67,13 +62,14 @@ gowhisper-client: go-dep
 #####################################################################
 # LIBRARIES
 
-# Build ggml and whisper.cpp with docker-cudaml, and install them to PREFIX.
+# Build ggml, whisper.cpp and llama.cpp (with mtmd, for text to speech)
+# with docker-cudaml, and install them to PREFIX.
 # Backends are detected (CUDA, Vulkan; Metal on macOS) and loaded at
 # runtime, and can be set with GGML_CUDA=ON|OFF, GGML_VULKAN=ON|OFF and so
 # on. Build and install are separate makes, so -j never installs before the
 # build has finished
 libs: submodule
-	@$(MAKE) -C $(CUDAML) ggml whisper PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
+	@$(MAKE) -C $(CUDAML) ggml whisper llama PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
 	@$(MAKE) -C $(CUDAML) install PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
 
 # Build FFmpeg, and libfvad, which the segmenter detects speech with, and
@@ -89,7 +85,7 @@ libffmpeg: submodule
 # Test the packages
 test: go-dep $(LIBS_DEP)
 	@echo "Running tests"
-	@${GO} test ${TEST_FLAGS} . ./cmd/... ./engine/... ./httpclient/... ./inference/... ./model/... ./schema/... ./sys/... ./task/... ./test/...
+	@${GO} test ${TEST_FLAGS} . ./cmd/... ./engine/... ./httpclient/... ./inference/... ./model/... ./schema/... ./sys/... ./task/... ./test/... ./voice/...
 
 #####################################################################
 # DOCKER

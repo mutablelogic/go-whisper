@@ -47,7 +47,7 @@ func Test_Error_003(t *testing.T) {
 	// A server's error response keeps its reason, and is still matched
 	assert := assert.New(t)
 	remote := httpresponse.ErrResponse{Code: http.StatusTooManyRequests, Reason: "slow down"}
-	err := gowhisper.HTTPErr(fmt.Errorf("openai: %w", remote))
+	err := gowhisper.HTTPErr(fmt.Errorf("remote: %w", remote))
 	assert.Equal("Too Many Requests: slow down", err.Error())
 	assert.ErrorIs(err, httpresponse.Err(http.StatusTooManyRequests))
 	response, ok := errors.AsType[httpresponse.ErrResponse](err)
@@ -67,6 +67,6 @@ func Test_Error_002(t *testing.T) {
 
 	// A server's response is kept, as a copy
 	remote := httpresponse.ErrResponse{Type: "error", Code: http.StatusTooManyRequests, Reason: "slow down"}
-	response = gowhisper.ErrResponse(fmt.Errorf("openai: %w", remote))
+	response = gowhisper.ErrResponse(fmt.Errorf("remote: %w", remote))
 	assert.Equal(&remote, response)
 }

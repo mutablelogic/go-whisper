@@ -21,7 +21,7 @@ func Test_Model_001(t *testing.T) {
 	status, body := do(t, http.MethodGet, url+"?limit=1", "", nil)
 	if assert.Equal(http.StatusOK, status, string(body)) {
 		list := decode[schema.ModelWithStatusList](t, body)
-		assert.EqualValues(3, list.Count)
+		assert.EqualValues(4, list.Count)
 		if assert.Len(list.Body, 1) {
 			assert.Equal("one", list.Body[0].Id)
 			assert.Empty(list.Body[0].Path)

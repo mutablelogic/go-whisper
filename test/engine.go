@@ -3,9 +3,12 @@
 package test
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -33,6 +36,7 @@ type Engine struct {
 // transcriber is a model which transcribes
 type transcriber struct {
 	engine *Engine
+	silent bool // Reports no language
 }
 
 // translator is a model which transcribes and translates
@@ -45,8 +49,14 @@ type none struct {
 	engine *Engine
 }
 
+// speaker is a model which speaks
+type speaker struct {
+	engine *Engine
+}
+
 var _ gowhisper.Engine = (*Engine)(nil)
 var _ gowhisper.Translator = (*translator)(nil)
+var _ gowhisper.Speaker = (*speaker)(nil)
 
 ///////////////////////////////////////////////////////////////////////////////
 // GLOBALS
@@ -56,6 +66,18 @@ const (
 	ModelFail        = "fail"        // Fails to load
 	ModelTranscriber = "transcriber" // Only transcribes
 	ModelNone        = "none"        // Neither transcribes nor translates
+	ModelSilent      = "silent"      // Only transcribes, and reports no language, as Parakeet doesn't
+	ModelSpeaker     = "speaker"     // Speaks, and clones voices, with the capabilities set
+)
+
+// The speaker's own voices, its sample rate, and the samples of each word
+// it speaks, which are SpeakerSample
+const (
+	SpeakerVoices     = "alice,bob"
+	SpeakerSampleRate = 24000
+	SpeakerSamples    = 100
+	SpeakerSample     = 0.5
+	SpeakerFail       = "fail" // A word which fails, once the words before it are spoken
 )
 
 // LoadTime is how long a model takes to load
@@ -87,6 +109,28 @@ func (e *Engine) SetCapabilities(id string, capabilities ...schema.Capability) {
 	for i := range e.models {
 		if e.models[i].Id == id {
 			e.models[i].Capabilities = capabilities
+		}
+	}
+}
+
+// SetLanguages sets the languages a model supports
+func (e *Engine) SetLanguages(id string, languages ...string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i := range e.models {
+		if e.models[i].Id == id {
+			e.models[i].Languages = languages
+		}
+	}
+}
+
+// SetVoices sets a model's own voices, in its catalog
+func (e *Engine) SetVoices(id string, voices ...string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i := range e.models {
+		if e.models[i].Id == id {
+			e.models[i].Voices = voices
 		}
 	}
 }
@@ -140,6 +184,7 @@ func (e *Engine) Catalog(ctx context.Context) ([]schema.Model, error) {
 		model.OwnedBy = e.name
 		model.Capabilities = slices.Clone(model.Capabilities)
 		model.Files = slices.Clone(model.Files)
+		model.Voices = slices.Clone(model.Voices)
 		models[i] = model
 	}
 	return models, nil
@@ -156,8 +201,12 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (gowhisper.Insta
 		return nil, errors.New("can't load")
 	case ModelTranscriber:
 		return &transcriber{engine: e}, nil
+	case ModelSilent:
+		return &transcriber{engine: e, silent: true}, nil
 	case ModelNone:
 		return &none{engine: e}, nil
+	case ModelSpeaker:
+		return &speaker{engine: e}, nil
 	default:
 		return &translator{transcriber{engine: e}}, nil
 	}
@@ -178,7 +227,55 @@ func (t *transcriber) Transcribe(ctx context.Context, r io.Reader, req schema.Tr
 	if req.Language != nil && *req.Language != "" && !strings.EqualFold(*req.Language, "auto") {
 		language = *req.Language
 	}
+	if t.silent {
+		language = ""
+	}
 	return lines(ctx, r, language, strings.TrimSpace, partial(req.TranslateRequest), fn)
+}
+
+func (s *speaker) Close() error {
+	return s.engine.close()
+}
+
+// Voices returns the speaker's own voices
+func (s *speaker) Voices() []string {
+	return strings.Split(SpeakerVoices, ",")
+}
+
+// Speak writes SpeakerSamples samples of SpeakerSample for each word of
+// the text, until the word SpeakerFail, as signed 16-bit little-endian,
+// after a WAV header for WAV, calling fn before each write. It doesn't
+// encode, so other formats are written as PCM.
+func (s *speaker) Speak(ctx context.Context, w io.Writer, req schema.SpeakRequest, fn gowhisper.ProgressFn) (schema.SpeakResult, error) {
+	s.engine.request(req)
+	if w == nil {
+		w = io.Discard
+	}
+	result := schema.SpeakResult{SampleRate: SpeakerSampleRate, Channels: 1}
+	sample := binary.LittleEndian.AppendUint16(nil, uint16(int16(math.Round(SpeakerSample*math.MaxInt16))))
+	for i, word := range strings.Fields(req.Text) {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		} else if word == SpeakerFail {
+			return result, errors.New("can't speak")
+		}
+		result.Samples += SpeakerSamples
+		if fn != nil {
+			if err := fn(result); err != nil {
+				return result, err
+			}
+		}
+		var data []byte
+		if i == 0 && (req.Format == "" || req.Format == schema.FormatWAV) {
+			data = wavHeader(SpeakerSampleRate)
+		}
+		data = append(data, bytes.Repeat(sample, SpeakerSamples)...)
+		if _, err := w.Write(data); err != nil {
+			return result, err
+		}
+	}
+	result.Duration = float64(result.Samples) / SpeakerSampleRate
+	return result, nil
 }
 
 // Translate returns a segment for each line read, in upper case
@@ -243,4 +340,20 @@ func lines(ctx context.Context, r io.Reader, language string, text func(string) 
 		}
 	}
 	return nil
+}
+
+// wavHeader returns the header of a WAV of mono 16-bit samples, whose sizes
+// are the most they can be, as the engines' is
+func wavHeader(sampleRate uint32) []byte {
+	header := append([]byte("RIFF"), 0xFF, 0xFF, 0xFF, 0xFF)
+	header = append(header, "WAVEfmt "...)
+	header = binary.LittleEndian.AppendUint32(header, 16)
+	header = binary.LittleEndian.AppendUint16(header, 1) // PCM
+	header = binary.LittleEndian.AppendUint16(header, 1)
+	header = binary.LittleEndian.AppendUint32(header, sampleRate)
+	header = binary.LittleEndian.AppendUint32(header, sampleRate*2)
+	header = binary.LittleEndian.AppendUint16(header, 2)
+	header = binary.LittleEndian.AppendUint16(header, 16)
+	header = append(header, "data"...)
+	return append(header, 0xFF, 0xFF, 0xFF, 0xFF)
 }

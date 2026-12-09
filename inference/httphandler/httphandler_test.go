@@ -13,11 +13,13 @@ import (
 	// Packages
 	client "github.com/mutablelogic/go-client"
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
+	gowhisper "github.com/mutablelogic/go-whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
 	httphandler "github.com/mutablelogic/go-whisper/inference/httphandler"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	task "github.com/mutablelogic/go-whisper/task"
 	test "github.com/mutablelogic/go-whisper/test"
+	voice "github.com/mutablelogic/go-whisper/voice"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
 )
@@ -31,10 +33,10 @@ func Test_Handlers_001(t *testing.T) {
 		names = append(names, tag.Name)
 		assert.NotEmpty(tag.Description, tag.Name)
 	}
-	assert.ElementsMatch([]string{"Model", "Transcription"}, names)
+	assert.ElementsMatch([]string{"Model", "Transcription", "Speech"}, names)
 	require.Len(t, spec.TagGroups, 1)
 	assert.Equal("Inference", spec.TagGroups[0].Name)
-	assert.Equal([]string{"Model", "Transcription"}, spec.TagGroups[0].Tags)
+	assert.Equal([]string{"Model", "Transcription", "Speech"}, spec.TagGroups[0].Tags)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -45,6 +47,7 @@ type server struct {
 	*httptest.Server
 	router  *httprouter.Router
 	engine  *test.Engine
+	speaker *test.Engine // Engine "b", whose model speaks
 	manager *inference.Manager
 	stop    context.CancelFunc // Stops the handlers, as the server stops
 }
@@ -56,7 +59,8 @@ type event struct {
 
 // newServer returns a server of the handlers, at /api, with a fake engine,
 // "a", whose models are one and two, whose files are on a fake hub, and
-// "fail", which fails to load, and a task manager with the options
+// "fail", which fails to load, an engine "b" whose model speaks, stored
+// voices, and a task manager with the options
 func newServer(t *testing.T, opt ...task.Opt) *server {
 	t.Helper()
 	hub := test.NewHub(t)
@@ -66,7 +70,23 @@ func newServer(t *testing.T, opt ...task.Opt) *server {
 		engine.SetFiles(id, schema.ModelFile{URL: "hf://owner/repo/" + id + ".bin"})
 	}
 	engine.SetCapabilities("two", schema.CapabilityTranscribe)
-	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t, opt...), inference.WithEngine(engine), inference.WithClientOpts(client.OptEndpoint(hub.URL())))
+	speaker := test.NewEngine("b", test.ModelSpeaker)
+	speaker.SetCapabilities(test.ModelSpeaker, schema.CapabilitySpeak, schema.CapabilityClone)
+	return newServerOf(t, hub, engine, speaker, opt...)
+}
+
+// newServerOf returns a server of the handlers, at /api, with the engine and
+// the speaker, if not nil, whose files are on the hub, an empty voice store,
+// and a task manager with the options
+func newServerOf(t *testing.T, hub *test.Hub, engine, speaker *test.Engine, opt ...task.Opt) *server {
+	t.Helper()
+	engines := []gowhisper.Engine{engine}
+	if speaker != nil {
+		engines = append(engines, speaker)
+	}
+	voices, err := voice.New(t.TempDir())
+	require.NoError(t, err)
+	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t, opt...), inference.WithEngine(engines...), inference.WithVoices(voices), inference.WithClientOpts(client.OptEndpoint(hub.URL())))
 	require.NoError(t, err)
 	t.Cleanup(func() { manager.Close() })
 
@@ -75,7 +95,7 @@ func newServer(t *testing.T, opt ...task.Opt) *server {
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	require.NoError(t, httphandler.RegisterHandlers(ctx, manager, router))
-	s := &server{Server: httptest.NewServer(router), router: router, engine: engine, manager: manager, stop: stop}
+	s := &server{Server: httptest.NewServer(router), router: router, engine: engine, speaker: speaker, manager: manager, stop: stop}
 	t.Cleanup(s.Close)
 	return s
 }

@@ -1,7 +1,7 @@
 [
-  {"id": "ggml-parakeet-tdt-0.6b-v3-f16", "files": [{"url": "hf://ggml-org/parakeet-GGUF/ggml-parakeet-tdt-0.6b-v3-f16.bin"}], "capabilities": ["transcribe"]},
-  {"id": "ggml-parakeet-tdt-0.6b-v3-f32", "files": [{"url": "hf://ggml-org/parakeet-GGUF/ggml-parakeet-tdt-0.6b-v3-f32.bin"}], "capabilities": ["transcribe"]},
-  {"id": "ggml-parakeet-tdt-0.6b-v3-q4_0", "files": [{"url": "hf://ggml-org/parakeet-GGUF/ggml-parakeet-tdt-0.6b-v3-q4_0.bin"}], "capabilities": ["transcribe"]},
-  {"id": "ggml-parakeet-tdt-0.6b-v3-q4_k", "files": [{"url": "hf://ggml-org/parakeet-GGUF/ggml-parakeet-tdt-0.6b-v3-q4_k.bin"}], "capabilities": ["transcribe"]},
-  {"id": "ggml-parakeet-tdt-0.6b-v3-q8_0", "files": [{"url": "hf://ggml-org/parakeet-GGUF/ggml-parakeet-tdt-0.6b-v3-q8_0.bin"}], "capabilities": ["transcribe"]}
+  {"id": "ggml-parakeet-tdt-0.6b-v3-f16", "files": [{"url": "hf://ggml-org/parakeet-GGUF/ggml-parakeet-tdt-0.6b-v3-f16.bin"}], "capabilities": ["transcribe"], "languages": ["bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk"]},
+  {"id": "ggml-parakeet-tdt-0.6b-v3-f32", "files": [{"url": "hf://ggml-org/parakeet-GGUF/ggml-parakeet-tdt-0.6b-v3-f32.bin"}], "capabilities": ["transcribe"], "languages": ["bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk"]},
+  {"id": "ggml-parakeet-tdt-0.6b-v3-q4_0", "files": [{"url": "hf://ggml-org/parakeet-GGUF/ggml-parakeet-tdt-0.6b-v3-q4_0.bin"}], "capabilities": ["transcribe"], "languages": ["bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk"]},
+  {"id": "ggml-parakeet-tdt-0.6b-v3-q4_k", "files": [{"url": "hf://ggml-org/parakeet-GGUF/ggml-parakeet-tdt-0.6b-v3-q4_k.bin"}], "capabilities": ["transcribe"], "languages": ["bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk"]},
+  {"id": "ggml-parakeet-tdt-0.6b-v3-q8_0", "files": [{"url": "hf://ggml-org/parakeet-GGUF/ggml-parakeet-tdt-0.6b-v3-q8_0.bin"}], "capabilities": ["transcribe"], "languages": ["bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk"]}
 ]

@@ -36,7 +36,7 @@ Transcribe audio, and return the transcription: its `text`, `language`, `duratio
 - `language` is the code of the one given, or else of the one detected for most of the audio. whisper.cpp detects it for each 30 seconds.
 
 - The audio is the body, with `model` and the other values in the query, or a `multipart/form-data` file, after the values.
-- The values are `model`, and optionally `language`, a two-letter code which is detected when it isn't given, `prompt`, `temperature` and `diarize`.
+- The values are `model`, and optionally `language`, a two-letter code which is detected when it isn't given, and must be one of the model's `languages`, `prompt`, `temperature` and `diarize`.
 - The audio is transcribed as it's uploaded.
 - With `Accept: text/event-stream`, the response is a `task` event with the task, then a `segment` event for each segment, then `done` with the transcription, without its segments, or `error` with the error response.
 - Closing the request cancels the task.
@@ -62,3 +62,50 @@ Translate audio into English, as `/transcribe` transcribes it. The values are `m
 ### GET /translate
 
 Translate live audio into English over a WebSocket, as `GET /transcribe` transcribes it, with the values of `POST /translate`.
+
+## Speech Operations
+
+Speech runs as a task, with a model which can `speak`. A model speaks in its own voices, which are in its record, the first its default, or, when it can `clone`, in a stored voice: a clip of someone speaking.
+
+### POST /speak
+
+Speak text, and stream the audio as it's made.
+
+- The body has the `model`, the `text`, and optionally the `voice`, `language`, `speed` (1 is the model's pace), `seed` and `format`.
+- The `voice` is one of the model's own, or else a stored voice, when the model clones voices. Without one, it's the model's default.
+- Text is spoken a paragraph's sentences at a time: a line break within a paragraph is a space, and a paragraph which doesn't end with a stop, such as a heading, gets one, so there's a pause. Web and email addresses are said in the `language`, or the voice's, or the model's: `apache.org/licenses` is "apache dot org slash licenses" in English. In a language which isn't known, a web address is just its site.
+- The `format` is one of:
+  - `wav`, the default, whose sizes are the most they can be, as the length isn't known.
+  - `pcm`: signed 16-bit little-endian samples, with the `rate` and `channels` in the content type.
+  - `mp3`, `opus` (in Ogg, `audio/ogg;codecs=opus`) or `flac`, encoded as it's spoken.
+- Closing the request cancels the task.
+- An error before the audio starts is an error response. An error after it aborts the response, so the client sees it is short. Returns 400 if the body is invalid, or the model can't speak, or 404 if no engine has the model, or there's no stored voice.
+
+### GET /voice
+
+List the voices models speak in, in the order of their names, a page at a time. A page has at most `limit` voices, starting at `offset`, and `count` is the number which match.
+
+- A voice is one of a model's own, from its catalog, or a stored voice, which has a `file`. A model's own comes before a stored voice with its name.
+- Each has the `models` which speak in it. A stored voice's are the models which `clone`, and speak its language.
+- Filter by `model`, the voices it speaks in, and `language`. A model's own voices are in its languages, and have its `language` when it has one.
+- Returns 404 if no engine has the model.
+
+### POST /voice
+
+Store a voice, from a clip of someone speaking: a WAV, MP3 or FLAC file, of 3 to 30 seconds.
+
+- The clip is the body, with the values in the query, or a `multipart/form-data` file, after the values.
+- The values are the `name`, a letter then letters, digits, underscores or hyphens, which ignores case, and optionally the `transcript` of the clip, its `language` and a `description`. Models clone a voice better with its transcript.
+- Returns 400 if the name or clip is invalid, or 409 if there's a voice with the name.
+
+### GET /voice/{name}
+
+Get a stored voice. Returns 404 if there's none.
+
+### PATCH /voice/{name}
+
+Replace a stored voice's `description`, `transcript` and `language`. Returns 404 if there's none.
+
+### DELETE /voice/{name}
+
+Delete a stored voice, and return it. Returns 404 if there's none.

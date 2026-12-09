@@ -1,6 +1,6 @@
 # Building
 
-ggml and whisper.cpp are built by the [docker-cudaml](https://github.com/mutablelogic/docker-cudaml) submodule,
+ggml, whisper.cpp and llama.cpp (for text to speech) are built by the [docker-cudaml](https://github.com/mutablelogic/docker-cudaml) submodule,
 at the versions it pins, as shared libraries. FFmpeg is built by the go-media submodule. Both install to
 `build/install`, and `gowhisper` links them from there.
 

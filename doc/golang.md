@@ -10,7 +10,7 @@ and they can be linked from your Go project (run `make libs` in the repository)
 
 Some details, like how models are loaded, cached and unloaded are handled by the manager and engines.
 
-* `engine/whisper` runs whisper.cpp's models, and `engine/parakeet` Parakeet's, from the files in a directory. They use cgo: see the [Build Guide](build.md).
+* `engine/whisper` runs whisper.cpp's models, and `engine/parakeet` Parakeet's, from the files in a directory. `engine/llamacpp` speaks text with llama.cpp's text to speech models, such as Kokoro. They use cgo: see the [Build Guide](build.md).
 * `task` runs tasks, and `task/store/file` keeps their records.
 * `inference` runs transcribe and translate tasks. Each task reads audio from an `io.Reader`, in any format FFmpeg decodes.
 * `schema` has the requests, segments and results.
