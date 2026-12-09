@@ -37,6 +37,7 @@ type Model struct {
 	id     string
 	model  *sys.Model
 	speech *sys.Speech
+	voices []string // The model's own voices, the first its default
 	opts
 }
 
@@ -132,5 +133,5 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (_ gowhisper.Ins
 	if err != nil {
 		return nil, errors.Join(httpresponse.ErrInternalError.Withf("llama.cpp can't speak with %q: %v", mmproj, err), m.Close())
 	}
-	return &Model{sem: make(chan struct{}, 1), id: model.Id, model: m, speech: speech, opts: e.opts}, nil
+	return &Model{sem: make(chan struct{}, 1), id: model.Id, model: m, speech: speech, voices: speech.Info().Voices, opts: e.opts}, nil
 }

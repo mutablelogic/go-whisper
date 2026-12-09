@@ -28,6 +28,13 @@ const maxContext = 4096
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
+// Voices returns the model's own voices, the first its default, or none
+// when it has only one. They're known from when it loads, so it answers
+// while the model speaks.
+func (m *Model) Voices() []string {
+	return slices.Clone(m.voices)
+}
+
 // Speak speaks the request's text, in a voice of the model's, calling fn,
 // when it isn't nil, with the audio as it's made. A voice which isn't one
 // of the model's goes to its template, when it has one. It waits for the

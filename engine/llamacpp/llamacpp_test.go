@@ -120,6 +120,9 @@ func Test_Speak_002(t *testing.T) {
 		return err
 	}
 	model := load(t, tinyVoca)
+	assert.Len(model.Voices(), 2)
+	assert.Contains(model.Voices(), "F2")
+	assert.Empty(load(t, soprano).Voices(), "one voice")
 	assert.NoError(speak(model, schema.SpeakRequest{Voice: "F2"}), "predefined")
 	assert.NoError(speak(model, schema.SpeakRequest{Voice: "nobody"}), "to the template")
 	assert.NoError(speak(model, schema.SpeakRequest{Speed: 1.5}))

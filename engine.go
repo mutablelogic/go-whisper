@@ -56,6 +56,10 @@ type Translator interface {
 type Speaker interface {
 	Instance
 
+	// Voices returns the model's own voices, the first its default, or
+	// none when it has only one
+	Voices() []string
+
 	// Speak speaks the request's text, calling fn, when it isn't nil, with
 	// the audio as it's made. An error from fn stops it and returns that
 	// error.
