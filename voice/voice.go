@@ -157,6 +157,7 @@ func (m *Manager) CreateVoice(ctx context.Context, name string, meta schema.Voic
 		os.RemoveAll(dir)
 		return nil, err
 	}
+	voice.Path = filepath.Join(dir, voice.File)
 	return voice, nil
 }
 
@@ -253,20 +254,6 @@ func (m *Manager) DeleteVoice(ctx context.Context, name string) (_ *schema.Voice
 	return voice, nil
 }
 
-// Clip returns the clip of the voice with the name, for a request which
-// clones it. Returns ErrNotFound when there's no voice with the name.
-func (m *Manager) Clip(ctx context.Context, name string) (*schema.VoiceClip, error) {
-	voice, err := m.GetVoice(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	return &schema.VoiceClip{
-		VoiceMeta: voice.VoiceMeta,
-		Name:      voice.Name,
-		Path:      filepath.Join(m.folder(name), voice.File),
-	}, nil
-}
-
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
@@ -291,6 +278,7 @@ func (m *Manager) read(name string) (*schema.Voice, error) {
 	if err := json.Unmarshal(data, &voice); err != nil {
 		return nil, httpresponse.ErrInternalError.Withf("voice %q: %v", name, err)
 	}
+	voice.Path = filepath.Join(m.folder(name), voice.File)
 	return &voice, nil
 }
 

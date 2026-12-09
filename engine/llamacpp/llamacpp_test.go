@@ -180,7 +180,7 @@ func Test_Speak_005(t *testing.T) {
 	model := load(t, tinyVoca)
 	assert.Equal([]string{"M2", "F2"}, model.Voices())
 	assert.False(model.(*llamacpp.Model).Clones())
-	_, err := model.Speak(context.Background(), schema.SpeakRequest{Text: "Hello", Clip: &schema.VoiceClip{Path: "../../samples/jfk.wav"}}, nil)
+	_, err := model.Speak(context.Background(), schema.SpeakRequest{Text: "Hello", Clip: &schema.Voice{Path: "../../samples/jfk.wav"}}, nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 	assert.False(load(t, soprano).(*llamacpp.Model).Clones())
 }

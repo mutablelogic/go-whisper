@@ -20,7 +20,7 @@ type SpeakRequest struct {
 	Format   string  `json:"format,omitempty" enum:"wav,pcm" help:"Format of the audio: wav, or pcm, which is signed 16-bit little-endian samples, its channels interleaved"`
 
 	// The stored voice to clone, rather than one of the model's
-	Clip *VoiceClip `json:"-"`
+	Clip *Voice `json:"-"`
 }
 
 // SpeakResult is the audio which was spoken

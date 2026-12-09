@@ -3,6 +3,7 @@ package voice_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -41,12 +42,11 @@ func Test_Voice_001(t *testing.T) {
 	if assert.NoError(err) {
 		assert.Equal("jfk_wav", v.Name)
 		assert.Equal(jfkText, v.Transcript)
-	}
-	clip, err := m.Clip(ctx, "jfk_wav")
-	if assert.NoError(err) {
-		assert.Equal(jfkText, clip.Transcript)
-		assert.Equal("en", clip.Language)
-		assert.FileExists(clip.Path)
+		assert.Equal("en", v.Language)
+		assert.FileExists(v.Path)
+		data, err := json.Marshal(v)
+		assert.NoError(err)
+		assert.NotContains(string(data), v.Path, "the path isn't in its JSON")
 	}
 
 	// Listed, in order, filtered and paged
@@ -77,7 +77,9 @@ func Test_Voice_001(t *testing.T) {
 		assert.Equal(uint64(3), list.Count)
 	}
 
-	// Deleted
+	// Deleted, with its clip
+	path := v.Path
+	assert.FileExists(path)
 	v, err = m.DeleteVoice(ctx, "Jfk_Wav")
 	if assert.NoError(err) {
 		assert.Equal("jfk_wav", v.Name)
@@ -86,7 +88,7 @@ func Test_Voice_001(t *testing.T) {
 	assert.ErrorIs(err, httpresponse.ErrNotFound)
 	_, err = m.DeleteVoice(ctx, "jfk_wav")
 	assert.ErrorIs(err, httpresponse.ErrNotFound)
-	assert.NoFileExists(clip.Path)
+	assert.NoFileExists(path)
 }
 
 func Test_Voice_002(t *testing.T) {
