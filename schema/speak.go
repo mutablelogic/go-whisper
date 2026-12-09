@@ -18,8 +18,10 @@ type SpeakRequest struct {
 	Speed    float32 `json:"speed,omitempty" help:"Speed of the speech, where 1 is the model's pace"`
 	Seed     *uint32 `json:"seed,omitempty" help:"Seed of the sampling, or a random one"`
 
-	// The stored voice to clone, rather than one of the model's
-	Clip *Voice `json:"-"`
+	// The stored voice to clone, rather than one of the model's, and its
+	// clip's audio, read with it, or nil to read it from the voice's path
+	Clip  *Voice `json:"-"`
+	Audio []byte `json:"-"`
 }
 
 // SpeakResult is the audio which was spoken

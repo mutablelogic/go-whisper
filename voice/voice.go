@@ -173,6 +173,27 @@ func (m *Manager) GetVoice(ctx context.Context, name string) (_ *schema.Voice, e
 	return m.read(name)
 }
 
+// ReadVoice returns the voice with the name, and its clip's audio, read
+// together, so that a voice deleted or replaced later can't change one
+// without the other. Returns ErrNotFound when there's none.
+func (m *Manager) ReadVoice(ctx context.Context, name string) (_ *schema.Voice, _ []byte, err error) {
+	_, endSpan := otel.StartSpan(m.tracer, ctx, "voice.ReadVoice",
+		attribute.String("arg.name", name),
+	)
+	defer func() { endSpan(err) }()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	voice, err := m.read(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	data, err := os.ReadFile(voice.Path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return voice, data, nil
+}
+
 // ListVoices returns the voices, in the order of their names, which match
 // the request's filters, from its offset and at most its limit of them
 func (m *Manager) ListVoices(ctx context.Context, req schema.VoiceListRequest) (_ *schema.VoiceList, err error) {
