@@ -66,6 +66,13 @@ func newServer(t *testing.T, opt ...task.Opt) *server {
 		engine.SetFiles(id, schema.ModelFile{URL: "hf://owner/repo/" + id + ".bin"})
 	}
 	engine.SetCapabilities("two", schema.CapabilityTranscribe)
+	return newServerOf(t, hub, engine, opt...)
+}
+
+// newServerOf returns a server of the handlers, at /api, with the engine,
+// whose files are on the hub, and a task manager with the options
+func newServerOf(t *testing.T, hub *test.Hub, engine *test.Engine, opt ...task.Opt) *server {
+	t.Helper()
 	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t, opt...), inference.WithEngine(engine), inference.WithClientOpts(client.OptEndpoint(hub.URL())))
 	require.NoError(t, err)
 	t.Cleanup(func() { manager.Close() })

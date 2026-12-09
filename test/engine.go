@@ -33,6 +33,7 @@ type Engine struct {
 // transcriber is a model which transcribes
 type transcriber struct {
 	engine *Engine
+	silent bool // Reports no language
 }
 
 // translator is a model which transcribes and translates
@@ -56,6 +57,7 @@ const (
 	ModelFail        = "fail"        // Fails to load
 	ModelTranscriber = "transcriber" // Only transcribes
 	ModelNone        = "none"        // Neither transcribes nor translates
+	ModelSilent      = "silent"      // Only transcribes, and reports no language, as Parakeet doesn't
 )
 
 // LoadTime is how long a model takes to load
@@ -87,6 +89,17 @@ func (e *Engine) SetCapabilities(id string, capabilities ...schema.Capability) {
 	for i := range e.models {
 		if e.models[i].Id == id {
 			e.models[i].Capabilities = capabilities
+		}
+	}
+}
+
+// SetLanguages sets the languages a model supports
+func (e *Engine) SetLanguages(id string, languages ...string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i := range e.models {
+		if e.models[i].Id == id {
+			e.models[i].Languages = languages
 		}
 	}
 }
@@ -156,6 +169,8 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (gowhisper.Insta
 		return nil, errors.New("can't load")
 	case ModelTranscriber:
 		return &transcriber{engine: e}, nil
+	case ModelSilent:
+		return &transcriber{engine: e, silent: true}, nil
 	case ModelNone:
 		return &none{engine: e}, nil
 	default:
@@ -177,6 +192,9 @@ func (t *transcriber) Transcribe(ctx context.Context, r io.Reader, req schema.Tr
 	language := "en" // as detected
 	if req.Language != nil && *req.Language != "" && !strings.EqualFold(*req.Language, "auto") {
 		language = *req.Language
+	}
+	if t.silent {
+		language = ""
 	}
 	return lines(ctx, r, language, strings.TrimSpace, fn)
 }
