@@ -39,8 +39,7 @@ type SpeakCmd struct {
 	Language string   `name:"language" help:"Language of the text (two-letter code)."`
 	Speed    float32  `name:"speed" help:"Speed of the speech, where 1 is the model's pace."`
 	Seed     *uint32  `name:"seed" help:"Seed of the sampling, or a random one."`
-	Format   string   `name:"format" enum:",wav,pcm,mp3,opus,flac" default:"" help:"Format of the audio, from the file's extension, or else wav: pcm is signed 16-bit little-endian samples, and opus is in Ogg (wav, pcm, mp3, opus, flac)."`
-	Out      string   `name:"out" short:"o" help:"File to write the audio to, or - for standard output, which is the default when it isn't a terminal."`
+	Out      string   `name:"out" short:"o" help:"File to write the audio to, in the format of its extension: .wav, .mp3, .opus or .ogg, .flac, or .pcm, signed 16-bit little-endian samples. Or - for standard output, as WAV, which is the default when it isn't a terminal."`
 }
 
 type VoiceListCmd struct {
@@ -80,6 +79,10 @@ func (cmd *SpeakCmd) Run(ctx server.Cmd) error {
 	if err != nil {
 		return err
 	}
+	format, err := cmd.format()
+	if err != nil {
+		return err
+	}
 
 	// The audio goes to the file, or standard output for -, or when there's
 	// no file and it isn't a terminal
@@ -99,7 +102,7 @@ func (cmd *SpeakCmd) Run(ctx server.Cmd) error {
 		w = f
 	}
 	width := ctx.IsTerm()
-	req := schema.SpeakRequest{Text: text, Language: cmd.Language, Speed: cmd.Speed, Seed: cmd.Seed, Format: cmd.format()}
+	req := schema.SpeakRequest{Text: text, Language: cmd.Language, Speed: cmd.Speed, Seed: cmd.Seed, Format: format}
 	return WithClient(ctx, "inference.SpeakCmd", func(ctx context.Context, client *httpclient.Client) error {
 		var err error
 		if req.Model, req.Voice, err = cmd.resolve(ctx, client); err != nil {
@@ -112,23 +115,26 @@ func (cmd *SpeakCmd) Run(ctx server.Cmd) error {
 	})
 }
 
-// format returns the format of the audio: the one given, or else the
-// file's, from its extension, or else WAV
-func (cmd *SpeakCmd) format() string {
-	if cmd.Format != "" {
-		return cmd.Format
+// format returns the format of the audio, from the file's extension, or
+// WAV for standard output or a file without an extension. Returns
+// ErrBadRequest for an extension which isn't a format's.
+func (cmd *SpeakCmd) format() (string, error) {
+	if cmd.Out == "" || cmd.Out == "-" {
+		return schema.FormatWAV, nil
 	}
-	switch strings.ToLower(filepath.Ext(cmd.Out)) {
+	switch ext := strings.ToLower(filepath.Ext(cmd.Out)); ext {
+	case "", ".wav":
+		return schema.FormatWAV, nil
 	case ".mp3":
-		return schema.FormatMP3
+		return schema.FormatMP3, nil
 	case ".opus", ".ogg", ".oga":
-		return schema.FormatOpus
+		return schema.FormatOpus, nil
 	case ".flac":
-		return schema.FormatFLAC
+		return schema.FormatFLAC, nil
 	case ".pcm", ".raw":
-		return schema.FormatPCM
+		return schema.FormatPCM, nil
 	default:
-		return schema.FormatWAV
+		return "", httpresponse.ErrBadRequest.Withf("can't write audio as %q: the formats are .wav, .mp3, .opus, .ogg, .flac and .pcm", ext)
 	}
 }
 
