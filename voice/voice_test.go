@@ -44,9 +44,16 @@ func Test_Voice_001(t *testing.T) {
 		assert.Equal(jfkText, v.Transcript)
 		assert.Equal("en", v.Language)
 		assert.FileExists(v.Path)
-		data, err := json.Marshal(v)
+		json, err := json.Marshal(v)
 		assert.NoError(err)
-		assert.NotContains(string(data), v.Path, "the path isn't in its JSON")
+		assert.NotContains(string(json), v.Path, "the path isn't in its JSON")
+	}
+
+	// Read, with its clip's audio
+	v, data, err := m.ReadVoice(ctx, "jfk_wav")
+	if assert.NoError(err) {
+		assert.Equal("jfk_wav", v.Name)
+		assert.EqualValues(v.Size, len(data))
 	}
 
 	// Listed, in order, filtered and paged

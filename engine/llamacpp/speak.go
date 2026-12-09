@@ -106,7 +106,12 @@ func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper
 		if !info.SpeakerRef {
 			return result, httpresponse.ErrBadRequest.Withf("model %q doesn't clone voices", m.id)
 		}
-		if voice, err = m.speech.SpeakerFromFile(req.Clip.Path); err != nil {
+		if req.Audio != nil {
+			voice, err = m.speech.SpeakerFromAudio(req.Audio)
+		} else {
+			voice, err = m.speech.SpeakerFromFile(req.Clip.Path)
+		}
+		if err != nil {
 			return result, err
 		}
 		params.Speaker = voice

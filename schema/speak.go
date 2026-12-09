@@ -19,8 +19,10 @@ type SpeakRequest struct {
 	Seed     *uint32 `json:"seed,omitempty" help:"Seed of the sampling, or a random one"`
 	Format   string  `json:"format,omitempty" enum:"wav,pcm" help:"Format of the audio: wav, or pcm, which is signed 16-bit little-endian samples, its channels interleaved"`
 
-	// The stored voice to clone, rather than one of the model's
-	Clip *Voice `json:"-"`
+	// The stored voice to clone, rather than one of the model's, and its
+	// clip's audio, read with it, or nil to read it from the voice's path
+	Clip  *Voice `json:"-"`
+	Audio []byte `json:"-"`
 }
 
 // SpeakResult is the audio which was spoken
