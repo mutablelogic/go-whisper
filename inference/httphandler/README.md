@@ -74,7 +74,7 @@ Speak text, and stream the audio as it's made.
 - The `voice` is one of the model's own, or else a stored voice, when the model clones voices. Without one, it's the model's default.
 - The `format` is `wav`, the default, whose sizes are the most they can be, as the length isn't known, or `pcm`: signed 16-bit little-endian samples, with the `rate` and `channels` in the content type.
 - Closing the request cancels the task.
-- An error before the audio starts is an error response. An error after it ends the response early. Returns 400 if the body is invalid, or the model can't speak, or 404 if no engine has the model, or there's no stored voice.
+- An error before the audio starts is an error response. An error after it aborts the response, so the client sees it is short. Returns 400 if the body is invalid, or the model can't speak, or 404 if no engine has the model, or there's no stored voice.
 
 ### GET /voice
 
