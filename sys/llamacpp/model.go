@@ -45,6 +45,7 @@ func DefaultModelParams() ModelParams {
 // Models are cached and reference-counted; loading the same path multiple
 // times returns the same cached model with an incremented reference count
 func LoadModel(path string, params ModelParams) (*Model, error) {
+	defer pin()()
 	// Ensure backend is initialized
 	if err := Init(); err != nil {
 		return nil, err
@@ -98,6 +99,7 @@ func (m *Model) Path() string {
 
 // ContextSize returns the model's training context size
 func (m *Model) ContextSize() int32 {
+	defer runtime.KeepAlive(m)
 	if m.handle == nil {
 		return 0
 	}
@@ -106,6 +108,7 @@ func (m *Model) ContextSize() int32 {
 
 // EmbeddingSize returns the model's embedding dimension
 func (m *Model) EmbeddingSize() int32 {
+	defer runtime.KeepAlive(m)
 	if m.handle == nil {
 		return 0
 	}
@@ -114,6 +117,7 @@ func (m *Model) EmbeddingSize() int32 {
 
 // LayerCount returns the number of layers in the model
 func (m *Model) LayerCount() int32 {
+	defer runtime.KeepAlive(m)
 	if m.handle == nil {
 		return 0
 	}
@@ -122,6 +126,7 @@ func (m *Model) LayerCount() int32 {
 
 // VocabSize returns the vocabulary size
 func (m *Model) VocabSize() int32 {
+	defer runtime.KeepAlive(m)
 	if m.handle == nil {
 		return 0
 	}
@@ -140,12 +145,18 @@ func (m *Model) Metadata(key string) string {
 	cKey := C.CString(key)
 	defer C.free(unsafe.Pointer(cKey))
 
-	cVal := C.llama_go_model_meta_val_str(m.handle, cKey)
-	if cVal == nil {
-		return ""
+	// The first call returns the length, which may need a bigger buffer
+	buf := make([]byte, 256)
+	for {
+		n := int(C.llama_go_model_meta_val_str(m.handle, cKey, (*C.char)(unsafe.Pointer(&buf[0])), C.size_t(len(buf))))
+		runtime.KeepAlive(m)
+		if n < 0 {
+			return ""
+		} else if n < len(buf) {
+			return string(buf[:n])
+		}
+		buf = make([]byte, n+1)
 	}
-
-	return C.GoString(cVal)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -154,9 +165,4 @@ func (m *Model) Metadata(key string) string {
 // CacheCount returns the number of cached models
 func CacheCount() int32 {
 	return int32(C.llama_go_model_cache_count())
-}
-
-// ClearCache clears all cached models
-func ClearCache() {
-	C.llama_go_model_cache_clear()
 }
