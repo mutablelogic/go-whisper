@@ -5,7 +5,6 @@ go 1.27.2
 require (
 	github.com/alecthomas/kong v1.17.0
 	github.com/coder/websocket v1.8.16
-	github.com/djthorpe/go-errors v1.0.3
 	github.com/go-audio/audio v1.0.0
 	github.com/go-audio/wav v1.1.0
 	github.com/mutablelogic/go-client v1.5.1
