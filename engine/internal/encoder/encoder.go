@@ -4,6 +4,7 @@ package encoder
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
 	"math"
@@ -46,6 +47,7 @@ type codec struct {
 	sampleFormat string
 	sampleRate   int    // Or zero for the speech's
 	bitrate      uint64 // In bits per second, or zero for the codec's default
+	options      string // Of the muxer, as JSON
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -53,9 +55,11 @@ type codec struct {
 
 // codecs are the formats go-media encodes: MP3 and Opus at bitrates for
 // speech, and Opus at 48 kHz, which is a rate it takes, as the speech's may
-// not be
+// not be. MP3 has no Xing header, whose frame count is filled in at the end,
+// as the audio is sent as it's made, and a player such as QuickTime takes a
+// count of zero for no audio.
 var codecs = map[string]codec{
-	schema.FormatMP3:  {output: "mp3", codec: "libmp3lame", sampleFormat: "fltp", bitrate: 64000},
+	schema.FormatMP3:  {output: "mp3", codec: "libmp3lame", sampleFormat: "fltp", bitrate: 64000, options: `{"write_xing":0}`},
 	schema.FormatOpus: {output: "ogg", codec: "libopus", sampleFormat: "flt", sampleRate: 48000, bitrate: 32000},
 	schema.FormatFLAC: {output: "flac", codec: "flac", sampleFormat: "s16"},
 }
@@ -155,6 +159,9 @@ func (c codec) writer(w io.Writer, sampleRate, channels int) (*writer.Writer, er
 	output := profile.OutputWithName(c.output)
 	if output == nil {
 		return nil, errors.New("no muxer")
+	}
+	if c.options != "" {
+		output.Opts = json.RawMessage(c.options)
 	}
 	audio, err := profile.NewAudioProfile(c.codec)
 	if err != nil {
