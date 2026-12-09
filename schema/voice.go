@@ -33,10 +33,9 @@ type Voice struct {
 // VoiceClip is the clip of a voice which a request clones, and what's known
 // of it
 type VoiceClip struct {
-	Name       string // Of the voice
-	Path       string // Of the clip, a WAV, MP3 or FLAC file
-	Transcript string // What's said in the clip, when it's known
-	Language   string // Spoken in the clip, when it's known
+	VoiceMeta
+	Name string // Of the voice
+	Path string // Of the clip, a WAV, MP3 or FLAC file
 }
 
 // VoiceListRequest is a request to list the stored voices, in the order of
