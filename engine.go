@@ -56,9 +56,12 @@ type Translator interface {
 type Speaker interface {
 	Instance
 
-	// Voices returns the model's own voices, the first its default, and
-	// whether it clones a voice from a clip
-	Voices() (voices []string, clones bool)
+	// Voices returns the model's own voices, the first its default, or
+	// none when it has only one
+	Voices() []string
+
+	// Clones reports whether the model clones a voice from a clip
+	Clones() bool
 
 	// Speak speaks the request's text, in a voice of the model's, or a
 	// clone of the request's clip, calling fn, when it isn't nil, with the

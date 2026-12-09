@@ -121,6 +121,9 @@ func Test_Speak_002(t *testing.T) {
 		return err
 	}
 	model := load(t, tinyVoca)
+	assert.Len(model.Voices(), 2)
+	assert.Contains(model.Voices(), "F2")
+	assert.Empty(load(t, soprano).Voices(), "one voice")
 	assert.NoError(speak(model, schema.SpeakRequest{Voice: "F2"}), "predefined")
 	assert.NoError(speak(model, schema.SpeakRequest{Voice: "nobody"}), "to the template")
 	assert.NoError(speak(model, schema.SpeakRequest{Speed: 1.5}))
@@ -134,14 +137,11 @@ func Test_Speak_005(t *testing.T) {
 	// refuses a clip
 	assert := assert.New(t)
 	model := load(t, tinyVoca)
-	voices, clones := model.Voices()
-	assert.Equal([]string{"M2", "F2"}, voices)
-	assert.False(clones)
+	assert.Equal([]string{"M2", "F2"}, model.Voices())
+	assert.False(model.Clones())
 	_, err := model.Speak(context.Background(), schema.SpeakRequest{Text: "Hello", Clip: &schema.VoiceClip{Path: "../../samples/jfk.wav"}}, nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
-	voices, clones = load(t, soprano).Voices()
-	assert.Empty(voices)
-	assert.False(clones)
+	assert.False(load(t, soprano).Clones())
 }
 
 func Test_Speak_003(t *testing.T) {

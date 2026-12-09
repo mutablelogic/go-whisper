@@ -37,7 +37,7 @@ type Model struct {
 	id     string
 	model  *sys.Model
 	speech *sys.Speech
-	voices []string // The model's own voices
+	voices []string // The model's own voices, the first its default
 	clones bool     // Whether it clones a voice from a clip
 	opts
 }
