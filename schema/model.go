@@ -82,6 +82,7 @@ const (
 	CapabilityTranscribe Capability = "transcribe" // Speech to text, in the language spoken
 	CapabilityTranslate  Capability = "translate"  // Speech to English text
 	CapabilityDiarize    Capability = "diarize"    // Marks where the speaker changes
+	CapabilitySpeak      Capability = "speak"      // Text to speech
 )
 
 ///////////////////////////////////////////////////////////////////////////////

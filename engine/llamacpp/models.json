@@ -1,0 +1,6 @@
+[
+  {"id": "Kokoro-82M-F32", "files": [{"url": "hf://ggml-org/Kokoro-82M-GGUF/Kokoro-82M-F32.gguf"}, {"url": "hf://ggml-org/Kokoro-82M-GGUF/mmproj-Kokoro-82M-F16.gguf"}], "capabilities": ["speak"]},
+  {"id": "tiny-voca-F32", "files": [{"url": "hf://ggml-org/tiny-voca-GGUF/tiny-voca-F32.gguf"}, {"url": "hf://ggml-org/tiny-voca-GGUF/mmproj-tiny-voca-F32.gguf"}], "capabilities": ["speak"]},
+  {"id": "Soprano-1.1-80M-Q8_0", "files": [{"url": "hf://ggml-org/Soprano-1.1-80M-GGUF/Soprano-1.1-80M-Q8_0.gguf"}, {"url": "hf://ggml-org/Soprano-1.1-80M-GGUF/mmproj-Soprano-1.1-80M-F16.gguf"}], "capabilities": ["speak"]},
+  {"id": "Soprano-1.1-80M-F32", "files": [{"url": "hf://ggml-org/Soprano-1.1-80M-GGUF/Soprano-1.1-80M-F32.gguf"}, {"url": "hf://ggml-org/Soprano-1.1-80M-GGUF/mmproj-Soprano-1.1-80M-F16.gguf"}], "capabilities": ["speak"]}
+]

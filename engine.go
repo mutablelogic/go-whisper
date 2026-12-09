@@ -52,5 +52,19 @@ type Translator interface {
 	Translate(ctx context.Context, r io.Reader, req schema.TranslateRequest, fn SegmentFn) error
 }
 
+// Speaker is an instance which turns text into speech
+type Speaker interface {
+	Instance
+
+	// Speak speaks the request's text, calling fn, when it isn't nil, with
+	// the audio as it's made. An error from fn stops it and returns that
+	// error.
+	Speak(ctx context.Context, req schema.SpeakRequest, fn AudioFn) (schema.SpeakResult, error)
+}
+
 // SegmentFn is called with each segment
 type SegmentFn func(*schema.Segment) error
+
+// AudioFn is called with audio as it's made: float32 PCM, its channels
+// interleaved
+type AudioFn func(samples []float32, sampleRate, channels int) error

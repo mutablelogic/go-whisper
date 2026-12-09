@@ -1,0 +1,252 @@
+package llamacpp_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	// Packages
+	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
+	gowhisper "github.com/mutablelogic/go-whisper"
+	llamacpp "github.com/mutablelogic/go-whisper/engine/llamacpp"
+	schema "github.com/mutablelogic/go-whisper/schema"
+	assert "github.com/stretchr/testify/assert"
+	require "github.com/stretchr/testify/require"
+)
+
+const (
+	modelsDir = "../../build/models"
+	hfURL     = "https://huggingface.co/"
+)
+
+// testModel is a text to speech model: its repository, and its two files
+type testModel struct {
+	id, repo, model, mmproj string
+}
+
+var (
+	tinyVoca = testModel{"tiny-voca-F32", "ggml-org/tiny-voca-GGUF", "tiny-voca-F32.gguf", "mmproj-tiny-voca-F32.gguf"}
+	soprano  = testModel{"Soprano-1.1-80M-Q8_0", "ggml-org/Soprano-1.1-80M-GGUF", "Soprano-1.1-80M-Q8_0.gguf", "mmproj-Soprano-1.1-80M-F16.gguf"}
+)
+
+func Test_Engine_001(t *testing.T) {
+	// The engine needs a directory
+	assert := assert.New(t)
+	e, err := llamacpp.New(t.TempDir())
+	if assert.NoError(err) {
+		assert.Equal(schema.EngineLlamaCpp, e.Name())
+	}
+	_, err = llamacpp.New(filepath.Join(t.TempDir(), "missing"))
+	assert.Error(err)
+
+	// A model needs a model file and an mmproj, which are there
+	load := func(files ...string) error {
+		model := &schema.Model{Id: "test"}
+		for _, file := range files {
+			model.Files = append(model.Files, schema.ModelFile{Path: file})
+		}
+		_, err := e.Load(context.Background(), model)
+		return err
+	}
+	assert.ErrorIs(load(), httpresponse.ErrBadRequest)
+	assert.ErrorIs(load("model.gguf"), httpresponse.ErrBadRequest)
+	assert.ErrorIs(load("mmproj-model.gguf"), httpresponse.ErrBadRequest)
+	assert.ErrorIs(load("model.gguf", "mmproj-model.gguf"), httpresponse.ErrNotFound)
+	assert.ErrorIs(load("../model.gguf", "mmproj-model.gguf"), httpresponse.ErrBadRequest)
+}
+
+func Test_Catalog_001(t *testing.T) {
+	// Each model has a unique id, a model file named by it and an mmproj in
+	// the same repository, is owned by the engine, and only speaks
+	assert := assert.New(t)
+	e, err := llamacpp.New(t.TempDir())
+	require.NoError(t, err)
+	models, err := e.Catalog(context.Background())
+	if !assert.NoError(err) || !assert.NotEmpty(models) {
+		t.FailNow()
+	}
+	ids := make(map[string]bool)
+	for _, model := range models {
+		assert.False(ids[model.Id], model.Id)
+		ids[model.Id] = true
+		assert.Equal(schema.EngineLlamaCpp, model.OwnedBy)
+		assert.Equal([]schema.Capability{schema.CapabilitySpeak}, model.Capabilities)
+		if assert.Len(model.Files, 2, model.Id) {
+			assert.True(strings.HasSuffix(model.Files[0].URL, "/"+model.Id+".gguf"), model.Files[0].URL)
+			assert.Equal(filepath.Dir(model.Files[0].URL), filepath.Dir(model.Files[1].URL))
+			assert.True(strings.HasPrefix(filepath.Base(model.Files[1].URL), "mmproj-"), model.Files[1].URL)
+		}
+	}
+	assert.True(ids[tinyVoca.id])
+	assert.True(ids[soprano.id])
+}
+
+func Test_Speak_001(t *testing.T) {
+	// The text is spoken, with the audio as it's made, and the result
+	assert := assert.New(t)
+	model := load(t, tinyVoca)
+	var samples, rate int
+	result, err := model.Speak(context.Background(), schema.SpeakRequest{Model: tinyVoca.id, Text: "Hello, world"}, func(pcm []float32, sampleRate, channels int) error {
+		samples += len(pcm) / channels
+		rate = sampleRate
+		return nil
+	})
+	require.NoError(t, err)
+	assert.Equal(24000, result.SampleRate)
+	assert.Equal(1, result.Channels)
+	assert.Equal(rate, result.SampleRate)
+	assert.Equal(uint64(samples), result.Samples)
+	assert.Greater(result.Duration, 0.2)
+	t.Log(result)
+}
+
+func Test_Speak_002(t *testing.T) {
+	// A voice of the model's is spoken, one which isn't goes to its
+	// template, when it has one, or is refused, and so is a request without
+	// text or with a negative speed
+	assert := assert.New(t)
+	speak := func(model gowhisper.Speaker, req schema.SpeakRequest) error {
+		if req.Text == "" {
+			req.Text = "Hello"
+		}
+		_, err := model.Speak(context.Background(), req, nil)
+		return err
+	}
+	model := load(t, tinyVoca)
+	assert.NoError(speak(model, schema.SpeakRequest{Voice: "F2"}), "predefined")
+	assert.NoError(speak(model, schema.SpeakRequest{Voice: "nobody"}), "to the template")
+	assert.NoError(speak(model, schema.SpeakRequest{Speed: 1.5}))
+	assert.ErrorIs(speak(model, schema.SpeakRequest{Speed: -1}), httpresponse.ErrBadRequest)
+	assert.ErrorIs(speak(model, schema.SpeakRequest{Text: " "}), httpresponse.ErrBadRequest)
+	assert.ErrorIs(speak(load(t, soprano), schema.SpeakRequest{Voice: "nobody"}), httpresponse.ErrBadRequest, "no template")
+}
+
+func Test_Speak_003(t *testing.T) {
+	// The audio function's error stops it, and a cancelled context stops it,
+	// or its wait while it speaks another request
+	assert := assert.New(t)
+	model := load(t, tinyVoca)
+	errStop := errors.New("stop")
+	req := schema.SpeakRequest{Model: tinyVoca.id, Text: "Hello, world"}
+	_, err := model.Speak(context.Background(), req, func([]float32, int, int) error {
+		return errStop
+	})
+	assert.ErrorIs(err, errStop)
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = model.Speak(cancelled, req, nil)
+	assert.ErrorIs(err, context.Canceled)
+
+	// While it speaks another request, the wait is cancelled with the
+	// context
+	release := model.(*llamacpp.Model).Hold()
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error)
+	go func() {
+		_, err := model.Speak(ctx, req, nil)
+		result <- err
+	}()
+	cancel()
+	select {
+	case err := <-result:
+		assert.ErrorIs(err, context.Canceled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the wait wasn't cancelled")
+	}
+	release()
+
+	// Once it's closed, it doesn't speak
+	require.NoError(t, model.Close())
+	assert.NoError(model.Close())
+	_, err = model.Speak(context.Background(), req, nil)
+	assert.ErrorIs(err, httpresponse.ErrServiceUnavailable)
+}
+
+func Test_Speak_004(t *testing.T) {
+	// The same seed speaks the same audio, of a model which samples its
+	// backbone, whose sampler is seeded from the time, in seconds, when it
+	// isn't seeded
+	assert := assert.New(t)
+	model := load(t, soprano)
+	speak := func(seed uint32) []float32 {
+		var samples []float32
+		_, err := model.Speak(context.Background(), schema.SpeakRequest{Model: soprano.id, Text: "Hello, world", Seed: &seed}, func(pcm []float32, _, _ int) error {
+			samples = append(samples, pcm...)
+			return nil
+		})
+		require.NoError(t, err)
+		return samples
+	}
+	for _, seed := range []uint32{0, 42} {
+		first := speak(seed)
+		time.Sleep(1100 * time.Millisecond)
+		assert.Equal(first, speak(seed), "seed %d", seed)
+	}
+}
+
+func Test_ContextSize_001(t *testing.T) {
+	// A request's context is the model's, at most 4096 positions
+	assert := assert.New(t)
+	assert.Equal(uint32(512), llamacpp.ContextSize(512))
+	assert.Equal(uint32(1024), llamacpp.ContextSize(1024))
+	assert.Equal(uint32(4096), llamacpp.ContextSize(32768))
+	assert.Equal(uint32(4096), llamacpp.ContextSize(0), "not known")
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// HELPERS
+
+// load returns the model, downloaded to the models directory when it isn't
+// there, and unloaded after the test. Skipped with -short.
+func load(t *testing.T, m testModel) gowhisper.Speaker {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("skipping model download in short mode")
+	}
+	for _, name := range []string{m.model, m.mmproj} {
+		if _, err := os.Stat(filepath.Join(modelsDir, name)); err == nil {
+			continue
+		}
+		require.NoError(t, os.MkdirAll(modelsDir, 0o755))
+		if err := download(hfURL+m.repo+"/resolve/main/"+name, filepath.Join(modelsDir, name)); err != nil {
+			t.Skip("can't download the model:", err)
+		}
+	}
+	e, err := llamacpp.New(modelsDir)
+	require.NoError(t, err)
+	model, err := e.Load(context.Background(), &schema.Model{Id: m.id, Files: []schema.ModelFile{{Path: m.model}, {Path: m.mmproj}}})
+	require.NoError(t, err)
+	t.Cleanup(func() { model.Close() })
+	return model.(gowhisper.Speaker)
+}
+
+func download(url, path string) error {
+	resp, err := http.Get(url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return errors.New(resp.Status)
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := io.Copy(f, resp.Body); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
