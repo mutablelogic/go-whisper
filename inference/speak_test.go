@@ -89,10 +89,10 @@ func Test_Speak_003(t *testing.T) {
 	assert.Nil(speak("").Clip)
 	assert.Nil(speak("alice").Clip, "its own, rather than the stored one")
 	assert.Nil(speak("nobody").Clip, "to the model")
-	if clip := speak("JFK").Clip; assert.NotNil(clip) {
-		assert.Equal("jfk", clip.Name)
-		assert.Equal("ask not", clip.Transcript)
-		assert.FileExists(clip.Path)
+	if req := speak("JFK"); assert.NotNil(req.Clip) {
+		assert.Equal("jfk", req.Clip.Name)
+		assert.Equal("ask not", req.Clip.Transcript)
+		assert.EqualValues(req.Clip.Size, len(req.Audio), "with its clip's audio")
 	}
 
 	// The model's record has its voices, once it's loaded

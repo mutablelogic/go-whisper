@@ -49,7 +49,7 @@ func (m *Manager) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisp
 	if err := m.can(req.Model, req.Language, schema.CapabilitySpeak); err != nil {
 		return nil, err
 	}
-	req.Clip = nil
+	req.Clip, req.Audio = nil, nil
 	return m.tasks.Add(ctx, &speakTask{manager: m, req: req, fn: fn})
 }
 
@@ -102,7 +102,7 @@ func (t *speakTask) Delete() error {
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
-// voice returns the request with the clip of its voice, when it's a stored
+// voice returns the request with its voice and the clip's audio, when it's a stored
 // voice which the speaker clones, rather than one of its own. A voice which
 // is neither goes to the speaker, which can have a template for it.
 func (m *Manager) voice(ctx context.Context, speaker gowhisper.Speaker, req schema.SpeakRequest) (schema.SpeakRequest, error) {
@@ -110,12 +110,12 @@ func (m *Manager) voice(ctx context.Context, speaker gowhisper.Speaker, req sche
 	if req.Voice == "" || slices.Contains(voices, req.Voice) || m.voices == nil || m.can(req.Model, "", schema.CapabilityClone) != nil {
 		return req, nil
 	}
-	clip, err := m.voices.GetVoice(ctx, req.Voice)
+	clip, audio, err := m.voices.ReadVoice(ctx, req.Voice)
 	if errors.Is(err, httpresponse.ErrNotFound) && len(voices) > 0 {
 		return req, nil
 	} else if err != nil {
 		return req, err
 	}
-	req.Clip = clip
+	req.Clip, req.Audio = clip, audio
 	return req, nil
 }
