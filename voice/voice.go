@@ -21,7 +21,6 @@ import (
 	schema "github.com/mutablelogic/go-whisper/schema"
 	llamacpp "github.com/mutablelogic/go-whisper/sys/llamacpp"
 	attribute "go.opentelemetry.io/otel/attribute"
-	trace "go.opentelemetry.io/otel/trace"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -30,13 +29,10 @@ import (
 // Manager stores voices in a directory, each in its own folder, named by the
 // voice in lower case, with its clip and a manifest
 type Manager struct {
-	dir    string
-	tracer trace.Tracer
-	mu     sync.RWMutex // Held for writing to change a voice
+	*opts
+	dir string
+	mu  sync.RWMutex // Held for writing to change a voice
 }
-
-// Opt is an option of the manager
-type Opt func(*Manager) error
 
 ///////////////////////////////////////////////////////////////////////////////
 // GLOBALS
@@ -68,29 +64,18 @@ func New(dir string, opt ...Opt) (*Manager, error) {
 	if dir == "" {
 		return nil, httpresponse.ErrBadRequest.With("no directory")
 	}
-	dir, err := filepath.Abs(dir)
+	o, err := applyOpts(opt...)
+	if err != nil {
+		return nil, err
+	}
+	dir, err = filepath.Abs(dir)
 	if err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	m := &Manager{dir: dir}
-	for _, fn := range opt {
-		if err := fn(m); err != nil {
-			return nil, err
-		}
-	}
-	return m, nil
-}
-
-// WithTracer sets the tracer of the manager's methods. Without it, or when
-// it's nil, they aren't traced.
-func WithTracer(tracer trace.Tracer) Opt {
-	return func(m *Manager) error {
-		m.tracer = tracer
-		return nil
-	}
+	return &Manager{opts: o, dir: dir}, nil
 }
 
 ///////////////////////////////////////////////////////////////////////////////
