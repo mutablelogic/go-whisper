@@ -10,6 +10,7 @@ import (
 	"time"
 
 	// Packages
+	ff "github.com/mutablelogic/go-media/sys/ffmpeg80"
 	server "github.com/mutablelogic/go-server"
 	cmd "github.com/mutablelogic/go-server/pkg/cmd"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
@@ -19,6 +20,7 @@ import (
 	whisper "github.com/mutablelogic/go-whisper/engine/whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
 	httphandler "github.com/mutablelogic/go-whisper/inference/httphandler"
+	ggml "github.com/mutablelogic/go-whisper/sys/ggml"
 	task "github.com/mutablelogic/go-whisper/task"
 	errgroup "golang.org/x/sync/errgroup"
 )
@@ -57,6 +59,7 @@ var vads = map[string]whisper.VAD{
 // manager, whose model cache is in the command's data folder, with the
 // command's tracer, and its client options for pulling models, such as
 // logging them when it's debugging, and whose tasks the task manager runs.
+// The native libraries log to the command's logger, at debug level.
 // It registers the manager's HTTP API with the server, when it isn't nil,
 // and calls the function with the manager, and the command, whose context
 // is cancelled when the manager stops running with an error. The manager
@@ -72,6 +75,14 @@ func (flags *Flags) WithInferenceManager(ctx server.Cmd, runner *cmd.RunServer, 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+
+	// The native libraries' logs, and FFmpeg's, at debug level, which shows
+	// with --debug
+	ggml.SetLog(func(_ ggml.LogLevel, source, text string) {
+		ctx.Logger().DebugContext(ctx.Context(), text, "source", source)
+	})
+	defer ggml.SetLog(nil)
+	defer setFFmpegLog(ctx.IsDebug())()
 
 	// The engines, and the manager
 	engines, err := flags.engines(ctx, dir)
@@ -118,6 +129,39 @@ func (flags *Flags) WithInferenceManager(ctx server.Cmd, runner *cmd.RunServer, 
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
+
+// setFFmpegLog sends FFmpeg's log, which is one for the process, to
+// ggml.SetLog's function, from INFO when debugging, else none. Returns a
+// function which sets it back to stderr.
+func setFFmpegLog(debug bool) func() {
+	level := ff.AVUtil_log_get_level()
+	if debug {
+		ff.AVUtil_log_set_level(ff.AV_LOG_INFO)
+	} else {
+		ff.AVUtil_log_set_level(ff.AV_LOG_QUIET)
+	}
+	ff.AVUtil_log_set_callback(func(level ff.AVLog, message string, _ any) {
+		ggml.Log(ffmpegLevel(level), "ffmpeg", message)
+	})
+	return func() {
+		ff.AVUtil_log_set_callback(nil)
+		ff.AVUtil_log_set_level(level)
+	}
+}
+
+// ffmpegLevel returns ggml's level for FFmpeg's
+func ffmpegLevel(level ff.AVLog) ggml.LogLevel {
+	switch {
+	case level <= ff.AV_LOG_ERROR:
+		return ggml.LogLevelError
+	case level <= ff.AV_LOG_WARNING:
+		return ggml.LogLevelWarn
+	case level <= ff.AV_LOG_INFO:
+		return ggml.LogLevelInfo
+	default:
+		return ggml.LogLevelDebug
+	}
+}
 
 // engines returns the engines which are on, which load models from the
 // folder. Returns an error when none is.
