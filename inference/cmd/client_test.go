@@ -131,7 +131,7 @@ func Test_Client_004(t *testing.T) {
 	out.Reset()
 
 	file := filepath.Join(t.TempDir(), "speech.wav")
-	require.NoError(t, (&cmd.SpeakCmd{Name: "JFK", Text: []string{"one", "two"}, Format: "wav", Out: file}).Run(ctx), "a voice, in the model which clones it")
+	require.NoError(t, (&cmd.SpeakCmd{Name: "JFK", Text: []string{"one", "two"}, Out: file}).Run(ctx), "a voice, in the model which clones it")
 	if data, err := os.ReadFile(file); assert.NoError(err) {
 		assert.Len(data, 44+2*test.SpeakerSamples*2)
 	}
@@ -141,26 +141,32 @@ func Test_Client_004(t *testing.T) {
 		assert.Equal("jfk", req.Voice, "as it's listed")
 	}
 	assert.Equal("Pulling model speaker\n", report.String(), "pulled, as it wasn't")
-	require.NoError(t, (&cmd.SpeakCmd{Name: "jfk", Model: test.ModelSpeaker, Text: []string{"one"}, Format: "pcm"}).Run(ctx), "a voice, in the model given")
-	assert.Equal(test.SpeakerSamples*2, out.Len(), "to standard output")
+	require.NoError(t, (&cmd.SpeakCmd{Name: "jfk", Model: test.ModelSpeaker, Text: []string{"one"}}).Run(ctx), "a voice, in the model given")
+	assert.Equal(44+test.SpeakerSamples*2, out.Len(), "to standard output, as WAV")
 	assert.Equal("Pulling model speaker\n", report.String(), "once")
 	out.Reset()
+	for name, format := range map[string]string{"speech.MP3": schema.FormatMP3, "speech.ogg": schema.FormatOpus, "speech.flac": schema.FormatFLAC, "speech.pcm": schema.FormatPCM, "speech": schema.FormatWAV} {
+		require.NoError(t, (&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"one"}, Out: filepath.Join(t.TempDir(), name)}).Run(ctx), "the format from the file's extension")
+		reqs := ctx.speaker.Requests()
+		assert.Equal(format, reqs[len(reqs)-1].(schema.SpeakRequest).Format, name)
+	}
+	assert.ErrorIs((&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"one"}, Out: filepath.Join(t.TempDir(), "speech.m4a")}).Run(ctx), httpresponse.ErrBadRequest, "an extension which isn't a format's")
 	text := filepath.Join(t.TempDir(), "text.txt")
 	require.NoError(t, os.WriteFile(text, []byte("one two\nthree\n"), 0o644))
-	require.NoError(t, (&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"@" + text}, Format: "pcm", Out: "-"}).Run(ctx), "a file's text, to standard output")
-	assert.Equal(3*test.SpeakerSamples*2, out.Len())
+	require.NoError(t, (&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"@" + text}, Out: "-"}).Run(ctx), "a file's text, to standard output")
+	assert.Equal(44+3*test.SpeakerSamples*2, out.Len())
 	out.Reset()
-	assert.ErrorIs((&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"@" + text + ".missing"}, Format: "pcm"}).Run(ctx), os.ErrNotExist)
-	require.NoError(t, (&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"@one", "two"}, Format: "pcm"}).Run(ctx), "words, which aren't a file")
-	assert.Equal(2*test.SpeakerSamples*2, out.Len())
+	assert.ErrorIs((&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"@" + text + ".missing"}}).Run(ctx), os.ErrNotExist)
+	require.NoError(t, (&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"@one", "two"}}).Run(ctx), "words, which aren't a file")
+	assert.Equal(44+2*test.SpeakerSamples*2, out.Len())
 	out.Reset()
-	require.NoError(t, (&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"one"}, Format: "pcm"}).Run(ctx), "a model, in its default voice")
+	require.NoError(t, (&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"one"}}).Run(ctx), "a model, in its default voice")
 	if reqs := ctx.speaker.Requests(); assert.NotEmpty(reqs) {
 		assert.Empty(reqs[len(reqs)-1].(schema.SpeakRequest).Voice)
 	}
 	out.Reset()
-	assert.ErrorIs((&cmd.SpeakCmd{Name: "nobody", Text: []string{"one"}, Format: "pcm"}).Run(ctx), httpresponse.ErrNotFound, "neither")
-	assert.ErrorIs((&cmd.SpeakCmd{Name: "jfk", Model: "one", Text: []string{"one"}, Format: "pcm"}).Run(ctx), httpresponse.ErrNotFound, "a model which doesn't speak in it")
+	assert.ErrorIs((&cmd.SpeakCmd{Name: "nobody", Text: []string{"one"}}).Run(ctx), httpresponse.ErrNotFound, "neither")
+	assert.ErrorIs((&cmd.SpeakCmd{Name: "jfk", Model: "one", Text: []string{"one"}}).Run(ctx), httpresponse.ErrNotFound, "a model which doesn't speak in it")
 
 	require.NoError(t, (&cmd.VoiceDeleteCmd{Name: "jfk"}).Run(ctx))
 	assert.Equal("Deleted voice jfk\n", out.String())

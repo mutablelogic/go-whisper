@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	types "github.com/mutablelogic/go-server/pkg/types"
 	gowhisper "github.com/mutablelogic/go-whisper"
+	encoder "github.com/mutablelogic/go-whisper/engine/internal/encoder"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	sys "github.com/mutablelogic/go-whisper/sys/llamacpp"
 	attribute "go.opentelemetry.io/otel/attribute"
@@ -50,14 +52,16 @@ func (m *Model) Voices() []string {
 }
 
 // Speak speaks the request's text, in a voice of the model's, or a clone of
-// the request's clip, a sentence at a time, calling fn, when it isn't nil,
-// with the audio as it's made. A voice which isn't one of the model's goes
+// the request's clip, a sentence at a time, writing the audio to w, in the
+// request's format, as it's made, and calling fn, when it isn't nil, before
+// each write. A voice which isn't one of the model's goes
 // to its template, when it has one, and without a voice or a clip, a model
 // which clones voices speaks in its own. It waits for the model to finish
 // speaking another request, unless the context is done first. Returns
-// ErrBadRequest when there's no text, the model hasn't the voice, or doesn't
-// clone voices, and ErrServiceUnavailable once the model is closed.
-func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper.AudioFn) (result schema.SpeakResult, err error) {
+// ErrBadRequest when there's no text, the format isn't one of the formats,
+// the model hasn't the voice, or doesn't clone voices, and
+// ErrServiceUnavailable once the model is closed.
+func (m *Model) Speak(ctx context.Context, w io.Writer, req schema.SpeakRequest, fn gowhisper.ProgressFn) (result schema.SpeakResult, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "llamacpp.Speak",
 		attribute.String("arg.req", types.Stringify(req)),
 	)
@@ -66,6 +70,8 @@ func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper
 		return result, httpresponse.ErrBadRequest.With("no text to speak")
 	} else if req.Speed < 0 {
 		return result, httpresponse.ErrBadRequest.Withf("speed %v is negative", req.Speed)
+	} else if err := encoder.Check(req.Format); err != nil {
+		return result, err
 	}
 
 	// One request at a time
@@ -173,14 +179,34 @@ func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper
 	if language == "" && len(m.languages) == 1 {
 		language = m.languages[0]
 	}
+	// The audio's encoded once its sample rate is known, with its first
+	// samples, after fn is called with them
+	var enc *encoder.Encoder
+	defer func() {
+		if enc != nil {
+			err = errors.Join(err, enc.Close())
+		}
+	}()
+	if w == nil {
+		w = io.Discard
+	}
 	for _, chunk := range chunks(sentences(speakable(req.Text, language))) {
 		if _, err := m.speech.Speak(ctx, lctx, sampler, chunk, params, func(samples []float32, sampleRate int) error {
 			result.SampleRate = sampleRate
 			result.Samples += uint64(len(samples) / result.Channels)
 			if fn != nil {
-				return fn(samples, sampleRate, result.Channels)
+				if err := fn(result); err != nil {
+					return err
+				}
 			}
-			return nil
+			if enc == nil {
+				e, err := encoder.New(w, req.Format, sampleRate, result.Channels)
+				if err != nil {
+					return err
+				}
+				enc = e
+			}
+			return enc.Write(samples)
 		}); err != nil {
 			return result, err
 		}

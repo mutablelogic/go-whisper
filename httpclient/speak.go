@@ -20,7 +20,7 @@ import (
 
 // Audio is the audio a server spoke
 type Audio struct {
-	ContentType string // audio/wav or audio/pcm
+	ContentType string // Such as audio/wav, audio/pcm or audio/mpeg
 	SampleRate  int    // Of PCM, in Hz: WAV has it in its header
 	Channels    int    // Of PCM: WAV has it in its header
 	Size        int64  // In bytes

@@ -61,14 +61,16 @@ type Speaker interface {
 	Voices() []string
 
 	// Speak speaks the request's text, in a voice of the model's, or a
-	// clone of the request's clip, calling fn, when it isn't nil, with the
-	// audio as it's made. An error from fn stops it and returns that error.
-	Speak(ctx context.Context, req schema.SpeakRequest, fn AudioFn) (schema.SpeakResult, error)
+	// clone of the request's clip, writing the audio to w, in the request's
+	// format, as it's made. It calls fn, when it isn't nil, before each
+	// write, with what's been spoken, the samples to write included. An
+	// error from fn stops it and returns that error.
+	Speak(ctx context.Context, w io.Writer, req schema.SpeakRequest, fn ProgressFn) (schema.SpeakResult, error)
 }
 
 // SegmentFn is called with each segment
 type SegmentFn func(*schema.Segment) error
 
-// AudioFn is called with audio as it's made: float32 PCM, its channels
-// interleaved
-type AudioFn func(samples []float32, sampleRate, channels int) error
+// ProgressFn is called with what's been spoken: its sample rate and
+// channels, and the samples in each channel
+type ProgressFn func(schema.SpeakResult) error

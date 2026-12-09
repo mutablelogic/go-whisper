@@ -1,6 +1,7 @@
 package llamacpp_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -121,22 +122,34 @@ func Test_Catalog_002(t *testing.T) {
 }
 
 func Test_Speak_001(t *testing.T) {
-	// The text is spoken, with the audio as it's made, and the result
+	// The text is spoken, as a WAV, with its progress before each write,
+	// and the result
 	assert := assert.New(t)
 	model := load(t, tinyVoca)
-	var samples, rate int
-	result, err := model.Speak(context.Background(), schema.SpeakRequest{Model: tinyVoca.id, Text: "Hello, world"}, func(pcm []float32, sampleRate, channels int) error {
-		samples += len(pcm) / channels
-		rate = sampleRate
+	var buf bytes.Buffer
+	var progress schema.SpeakResult
+	result, err := model.Speak(context.Background(), &buf, schema.SpeakRequest{Model: tinyVoca.id, Text: "Hello, world"}, func(r schema.SpeakResult) error {
+		assert.Greater(r.Samples, progress.Samples)
+		progress = r
 		return nil
 	})
 	require.NoError(t, err)
 	assert.Equal(24000, result.SampleRate)
 	assert.Equal(1, result.Channels)
-	assert.Equal(rate, result.SampleRate)
-	assert.Equal(uint64(samples), result.Samples)
+	assert.Equal(progress.SampleRate, result.SampleRate)
+	assert.Equal(progress.Samples, result.Samples)
 	assert.Greater(result.Duration, 0.2)
+	assert.True(bytes.HasPrefix(buf.Bytes(), []byte("RIFF")))
+	assert.Equal(44+2*int(result.Samples), buf.Len())
 	t.Log(result)
+
+	// Or as MP3, and a format which isn't one is refused
+	buf.Reset()
+	_, err = model.Speak(context.Background(), &buf, schema.SpeakRequest{Model: tinyVoca.id, Text: "Hello, world", Format: schema.FormatMP3}, nil)
+	require.NoError(t, err)
+	assert.Greater(buf.Len(), 1000)
+	_, err = model.Speak(context.Background(), &buf, schema.SpeakRequest{Model: tinyVoca.id, Text: "Hello, world", Format: "ogg"}, nil)
+	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 }
 
 func Test_VoiceList(t *testing.T) {
@@ -156,7 +169,7 @@ func Test_Speak_002(t *testing.T) {
 		if req.Text == "" {
 			req.Text = "Hello"
 		}
-		_, err := model.Speak(context.Background(), req, nil)
+		_, err := model.Speak(context.Background(), nil, req, nil)
 		return err
 	}
 	model := load(t, tinyVoca)
@@ -180,19 +193,19 @@ func Test_Speak_005(t *testing.T) {
 	model := load(t, tinyVoca)
 	assert.Equal([]string{"M2", "F2"}, model.Voices())
 	assert.False(model.(*llamacpp.Model).Clones())
-	_, err := model.Speak(context.Background(), schema.SpeakRequest{Text: "Hello", Clip: &schema.Voice{Path: "../../samples/jfk.wav"}}, nil)
+	_, err := model.Speak(context.Background(), nil, schema.SpeakRequest{Text: "Hello", Clip: &schema.Voice{Path: "../../samples/jfk.wav"}}, nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 	assert.False(load(t, soprano).(*llamacpp.Model).Clones())
 }
 
 func Test_Speak_003(t *testing.T) {
-	// The audio function's error stops it, and a cancelled context stops it,
+	// The progress function's error stops it, and a cancelled context stops it,
 	// or its wait while it speaks another request
 	assert := assert.New(t)
 	model := load(t, tinyVoca)
 	errStop := errors.New("stop")
 	req := schema.SpeakRequest{Model: tinyVoca.id, Text: "Hello, world"}
-	spoken, err := model.Speak(context.Background(), req, func([]float32, int, int) error {
+	spoken, err := model.Speak(context.Background(), nil, req, func(schema.SpeakResult) error {
 		return errStop
 	})
 	assert.ErrorIs(err, errStop)
@@ -200,7 +213,7 @@ func Test_Speak_003(t *testing.T) {
 
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = model.Speak(cancelled, req, nil)
+	_, err = model.Speak(cancelled, nil, req, nil)
 	assert.ErrorIs(err, context.Canceled)
 
 	// While it speaks another request, the wait is cancelled with the
@@ -209,7 +222,7 @@ func Test_Speak_003(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan error)
 	go func() {
-		_, err := model.Speak(ctx, req, nil)
+		_, err := model.Speak(ctx, nil, req, nil)
 		result <- err
 	}()
 	cancel()
@@ -225,7 +238,7 @@ func Test_Speak_003(t *testing.T) {
 	// Once it's closed, it doesn't speak
 	require.NoError(t, model.Close())
 	assert.NoError(model.Close())
-	_, err = model.Speak(context.Background(), req, nil)
+	_, err = model.Speak(context.Background(), nil, req, nil)
 	assert.ErrorIs(err, httpresponse.ErrServiceUnavailable)
 }
 
@@ -235,14 +248,11 @@ func Test_Speak_004(t *testing.T) {
 	// isn't seeded
 	assert := assert.New(t)
 	model := load(t, soprano)
-	speak := func(seed uint32) []float32 {
-		var samples []float32
-		_, err := model.Speak(context.Background(), schema.SpeakRequest{Model: soprano.id, Text: "Hello, world", Seed: &seed}, func(pcm []float32, _, _ int) error {
-			samples = append(samples, pcm...)
-			return nil
-		})
+	speak := func(seed uint32) []byte {
+		var buf bytes.Buffer
+		_, err := model.Speak(context.Background(), &buf, schema.SpeakRequest{Model: soprano.id, Text: "Hello, world", Seed: &seed, Format: schema.FormatPCM}, nil)
 		require.NoError(t, err)
-		return samples
+		return buf.Bytes()
 	}
 	for _, seed := range []uint32{0, 42, math.MaxUint32} {
 		first := speak(seed)

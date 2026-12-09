@@ -1,6 +1,7 @@
 package inference_test
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"testing"
@@ -16,24 +17,34 @@ import (
 )
 
 func Test_Speak_001(t *testing.T) {
-	// Speech runs on the task manager, with the audio as it's made, and its
-	// record has its request and progress
+	// Speech runs on the task manager, writing the audio as it's made, once
+	// it's started, and its record has its request and progress
 	assert := assert.New(t)
 	manager := newSpeaker(t)
-	var samples int
-	record, err := manager.Speak(context.Background(), schema.SpeakRequest{Model: test.ModelSpeaker, Text: "one two three"}, func(_ context.Context, pcm []float32, sampleRate, channels int) error {
-		assert.Equal(test.SpeakerSampleRate, sampleRate)
-		assert.Equal(1, channels)
-		samples += len(pcm)
-		return nil
-	})
+	audio := &audioWriter{}
+	record, err := manager.Speak(context.Background(), schema.SpeakRequest{Model: test.ModelSpeaker, Text: "one two three", Format: schema.FormatPCM}, audio)
 	require.NoError(t, err)
 	assert.Equal(string(schema.CapabilitySpeak), record.Kind)
 	record = wait(t, manager, record)
 	assert.Equal(schema.StateDone, record.State)
-	assert.JSONEq(`{"model":"speaker","text":"one two three"}`, string(record.Request))
+	assert.JSONEq(`{"model":"speaker","text":"one two three","format":"pcm"}`, string(record.Request))
 	assert.Equal(&schema.Progress{Current: 3 * test.SpeakerSamples}, record.Progress)
-	assert.Equal(3*test.SpeakerSamples, samples)
+	assert.Equal(1, audio.starts)
+	assert.Equal(test.SpeakerSampleRate, audio.sampleRate)
+	assert.Equal(1, audio.channels)
+	assert.Equal(3*test.SpeakerSamples*2, audio.Len())
+}
+
+// audioWriter records the audio, and its start
+type audioWriter struct {
+	bytes.Buffer
+	starts, sampleRate, channels int
+}
+
+func (a *audioWriter) Start(_ context.Context, sampleRate, channels int) error {
+	a.starts++
+	a.sampleRate, a.channels = sampleRate, channels
+	return nil
 }
 
 func Test_Speak_002(t *testing.T) {
@@ -50,7 +61,7 @@ func Test_Speak_002(t *testing.T) {
 	}
 	assert.ErrorIs(speak(schema.SpeakRequest{}), httpresponse.ErrBadRequest)
 	assert.ErrorIs(speak(schema.SpeakRequest{Text: "hi", Speed: -1}), httpresponse.ErrBadRequest)
-	assert.ErrorIs(speak(schema.SpeakRequest{Text: "hi", Format: "mp3"}), httpresponse.ErrBadRequest)
+	assert.ErrorIs(speak(schema.SpeakRequest{Text: "hi", Format: "ogg"}), httpresponse.ErrBadRequest)
 	assert.ErrorIs(speak(schema.SpeakRequest{Text: "hi", Model: "one"}), httpresponse.ErrBadRequest, "doesn't speak")
 	assert.ErrorIs(speak(schema.SpeakRequest{Text: "hi", Model: "missing"}), httpresponse.ErrNotFound)
 	assert.ErrorIs(speak(schema.SpeakRequest{Text: "hallo", Language: "de"}), httpresponse.ErrBadRequest, "doesn't support de")

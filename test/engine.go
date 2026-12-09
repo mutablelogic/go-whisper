@@ -3,9 +3,12 @@
 package test
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -239,27 +242,37 @@ func (s *speaker) Voices() []string {
 	return strings.Split(SpeakerVoices, ",")
 }
 
-// Speak calls fn with SpeakerSamples samples of SpeakerSample for each word
-// of the text, until the word SpeakerFail
-func (s *speaker) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper.AudioFn) (schema.SpeakResult, error) {
+// Speak writes SpeakerSamples samples of SpeakerSample for each word of
+// the text, until the word SpeakerFail, as signed 16-bit little-endian,
+// after a WAV header for WAV, calling fn before each write. It doesn't
+// encode, so other formats are written as PCM.
+func (s *speaker) Speak(ctx context.Context, w io.Writer, req schema.SpeakRequest, fn gowhisper.ProgressFn) (schema.SpeakResult, error) {
 	s.engine.request(req)
+	if w == nil {
+		w = io.Discard
+	}
 	result := schema.SpeakResult{SampleRate: SpeakerSampleRate, Channels: 1}
-	for _, word := range strings.Fields(req.Text) {
+	sample := binary.LittleEndian.AppendUint16(nil, uint16(int16(math.Round(SpeakerSample*math.MaxInt16))))
+	for i, word := range strings.Fields(req.Text) {
 		if err := ctx.Err(); err != nil {
 			return result, err
 		} else if word == SpeakerFail {
 			return result, errors.New("can't speak")
 		}
-		samples := make([]float32, SpeakerSamples)
-		for i := range samples {
-			samples[i] = SpeakerSample
-		}
+		result.Samples += SpeakerSamples
 		if fn != nil {
-			if err := fn(samples, SpeakerSampleRate, 1); err != nil {
+			if err := fn(result); err != nil {
 				return result, err
 			}
 		}
-		result.Samples += SpeakerSamples
+		var data []byte
+		if i == 0 && (req.Format == "" || req.Format == schema.FormatWAV) {
+			data = wavHeader(SpeakerSampleRate)
+		}
+		data = append(data, bytes.Repeat(sample, SpeakerSamples)...)
+		if _, err := w.Write(data); err != nil {
+			return result, err
+		}
 	}
 	result.Duration = float64(result.Samples) / SpeakerSampleRate
 	return result, nil
@@ -313,4 +326,20 @@ func lines(ctx context.Context, r io.Reader, language string, text func(string) 
 		}
 	}
 	return nil
+}
+
+// wavHeader returns the header of a WAV of mono 16-bit samples, whose sizes
+// are the most they can be, as the engines' is
+func wavHeader(sampleRate uint32) []byte {
+	header := append([]byte("RIFF"), 0xFF, 0xFF, 0xFF, 0xFF)
+	header = append(header, "WAVEfmt "...)
+	header = binary.LittleEndian.AppendUint32(header, 16)
+	header = binary.LittleEndian.AppendUint16(header, 1) // PCM
+	header = binary.LittleEndian.AppendUint16(header, 1)
+	header = binary.LittleEndian.AppendUint32(header, sampleRate)
+	header = binary.LittleEndian.AppendUint32(header, sampleRate*2)
+	header = binary.LittleEndian.AppendUint16(header, 2)
+	header = binary.LittleEndian.AppendUint16(header, 16)
+	header = append(header, "data"...)
+	return append(header, 0xFF, 0xFF, 0xFF, 0xFF)
 }
