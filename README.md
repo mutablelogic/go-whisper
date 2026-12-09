@@ -3,7 +3,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/mutablelogic/go-whisper.svg)](https://pkg.go.dev/github.com/mutablelogic/go-whisper)
 [![License](https://img.shields.io/badge/license-Apache-blue.svg)](LICENSE)
 
-A speech-to-text and translation server for [whisper.cpp](https://github.com/ggerganov/whisper.cpp) models, and NVIDIA's Parakeet through whisper.cpp's port, with GPU acceleration. Parakeet transcribes 25 European languages, which it detects: it can't be given a language, translate or diarize. It also speaks text, with [llama.cpp](https://github.com/ggml-org/llama.cpp)'s text to speech models.
+A speech-to-text and translation server for [whisper.cpp](https://github.com/ggerganov/whisper.cpp) models, and NVIDIA's Parakeet through whisper.cpp's port, with GPU acceleration. Parakeet transcribes 25 European languages, which it detects: a language it's given is only checked, and it can't translate or diarize. It also speaks text, with [llama.cpp](https://github.com/ggml-org/llama.cpp)'s text to speech models.
 
 ## Features
 
@@ -62,7 +62,7 @@ Text to speech models are [ggml-org's GGUF](https://huggingface.co/ggml-org) mod
 | `Qwen3-TTS-12Hz-1.7B-Base-*` | none | ✅ |
 
 [^1]: <https://huggingface.co/akashmjn/tinydiarize-whisper.cpp>
-[^2]: NVIDIA's Parakeet TDT 0.6B v3, in 25 European languages, which it detects: a request can't set the language, and the result has none.
+[^2]: NVIDIA's Parakeet TDT 0.6B v3, in 25 European languages, which it detects: a request's language is only checked against them, and the result has none.
 
 ## Docker Deployment
 

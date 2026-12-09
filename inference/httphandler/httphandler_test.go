@@ -13,6 +13,7 @@ import (
 	// Packages
 	client "github.com/mutablelogic/go-client"
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
+	gowhisper "github.com/mutablelogic/go-whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
 	httphandler "github.com/mutablelogic/go-whisper/inference/httphandler"
 	schema "github.com/mutablelogic/go-whisper/schema"
@@ -71,9 +72,21 @@ func newServer(t *testing.T, opt ...task.Opt) *server {
 	engine.SetCapabilities("two", schema.CapabilityTranscribe)
 	speaker := test.NewEngine("b", test.ModelSpeaker)
 	speaker.SetCapabilities(test.ModelSpeaker, schema.CapabilitySpeak, schema.CapabilityClone)
+	return newServerOf(t, hub, engine, speaker, opt...)
+}
+
+// newServerOf returns a server of the handlers, at /api, with the engine and
+// the speaker, if not nil, whose files are on the hub, an empty voice store,
+// and a task manager with the options
+func newServerOf(t *testing.T, hub *test.Hub, engine, speaker *test.Engine, opt ...task.Opt) *server {
+	t.Helper()
+	engines := []gowhisper.Engine{engine}
+	if speaker != nil {
+		engines = append(engines, speaker)
+	}
 	voices, err := voice.New(t.TempDir())
 	require.NoError(t, err)
-	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t, opt...), inference.WithEngine(engine, speaker), inference.WithVoices(voices), inference.WithClientOpts(client.OptEndpoint(hub.URL())))
+	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t, opt...), inference.WithEngine(engines...), inference.WithVoices(voices), inference.WithClientOpts(client.OptEndpoint(hub.URL())))
 	require.NoError(t, err)
 	t.Cleanup(func() { manager.Close() })
 

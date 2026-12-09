@@ -84,6 +84,27 @@ func Test_Transcribe_003(t *testing.T) {
 	_, err = manager.Translate(ctx, r, schema.TranslateRequest{Model: "one"}, nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 
+	// A language the model doesn't support
+	a.SetLanguages("one", "en", "de")
+	in := func(language string) schema.TranscribeRequest {
+		return schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: "one", Language: &language}}
+	}
+	for _, language := range []string{"fr", "German"} {
+		_, err = manager.Transcribe(ctx, r, in(language), nil)
+		assert.ErrorIs(err, httpresponse.ErrBadRequest, language)
+	}
+	for _, language := range []string{"de", "EN", "auto"} {
+		record, err := manager.Transcribe(ctx, strings.NewReader("one"), in(language), nil)
+		if assert.NoError(err, language) {
+			assert.Equal(schema.StateDone, wait(t, manager, record).State)
+		}
+	}
+	a.SetCapabilities("one", schema.CapabilityTranscribe, schema.CapabilityTranslate)
+	language := "fr"
+	_, err = manager.Translate(ctx, r, schema.TranslateRequest{Model: "one", Language: &language}, nil)
+	assert.ErrorIs(err, httpresponse.ErrBadRequest)
+	a.SetCapabilities("one", schema.CapabilityTranscribe)
+
 	// Diarizing needs a model which diarizes, unless it's false
 	diarize := func(model string, v bool) schema.TranscribeRequest {
 		return schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: model}, Diarize: &v}

@@ -53,7 +53,7 @@ func (m *Manager) Transcribe(ctx context.Context, r io.Reader, req schema.Transc
 	if req.Diarize != nil && *req.Diarize {
 		capabilities = append(capabilities, schema.CapabilityDiarize)
 	}
-	if err := m.can(req.Model, capabilities...); err != nil {
+	if err := m.can(req.Model, language(req.Language), capabilities...); err != nil {
 		return nil, err
 	}
 	return m.tasks.Add(ctx, &transcribeTask{kind: schema.CapabilityTranscribe, fn: fn, tracer: m.tracer, span: "inference.Transcribe", req: req, r: r, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
@@ -70,7 +70,7 @@ func (m *Manager) Transcribe(ctx context.Context, r io.Reader, req schema.Transc
 // Translate adds a task like Transcribe's, which translates the audio into
 // English
 func (m *Manager) Translate(ctx context.Context, r io.Reader, req schema.TranslateRequest, fn gowhisper.SegmentFn) (*schema.Task, error) {
-	if err := m.can(req.Model, schema.CapabilityTranslate); err != nil {
+	if err := m.can(req.Model, language(req.Language), schema.CapabilityTranslate); err != nil {
 		return nil, err
 	}
 	return m.tasks.Add(ctx, &transcribeTask{kind: schema.CapabilityTranslate, fn: fn, tracer: m.tracer, span: "inference.Translate", req: req, r: r, run: func(ctx context.Context, fn gowhisper.SegmentFn) error {
@@ -127,8 +127,8 @@ func (t *transcribeTask) Delete() error {
 // PRIVATE METHODS
 
 // can returns an error unless an engine has the model, and it has the
-// capabilities
-func (m *Manager) can(id string, capabilities ...schema.Capability) error {
+// capabilities, and supports the language, when it isn't empty
+func (m *Manager) can(id, language string, capabilities ...schema.Capability) error {
 	model, _, err := m.Model(context.Background(), id)
 	if err != nil {
 		return err
@@ -138,5 +138,16 @@ func (m *Manager) can(id string, capabilities ...schema.Capability) error {
 			return httpresponse.ErrBadRequest.Withf("model %q can't %s", id, c)
 		}
 	}
+	if !model.HasLanguage(language) {
+		return httpresponse.ErrBadRequest.Withf("model %q doesn't support %q", id, language)
+	}
 	return nil
+}
+
+// language returns a request's language, or empty when it hasn't one
+func language(language *string) string {
+	if language == nil {
+		return ""
+	}
+	return *language
 }

@@ -38,7 +38,7 @@ func Test_Speak_001(t *testing.T) {
 
 func Test_Speak_002(t *testing.T) {
 	// A request needs text, a speed which isn't negative, a format, and a
-	// model which speaks
+	// model which speaks its language
 	assert := assert.New(t)
 	manager := newSpeaker(t)
 	speak := func(req schema.SpeakRequest) error {
@@ -53,6 +53,7 @@ func Test_Speak_002(t *testing.T) {
 	assert.ErrorIs(speak(schema.SpeakRequest{Text: "hi", Format: "mp3"}), httpresponse.ErrBadRequest)
 	assert.ErrorIs(speak(schema.SpeakRequest{Text: "hi", Model: "one"}), httpresponse.ErrBadRequest, "doesn't speak")
 	assert.ErrorIs(speak(schema.SpeakRequest{Text: "hi", Model: "missing"}), httpresponse.ErrNotFound)
+	assert.ErrorIs(speak(schema.SpeakRequest{Text: "hallo", Language: "de"}), httpresponse.ErrBadRequest, "doesn't support de")
 }
 
 func Test_Speak_003(t *testing.T) {
@@ -107,6 +108,7 @@ func newSpeaker(t *testing.T) *inference.Manager {
 	t.Helper()
 	engine := test.NewEngine("a", "one", test.ModelSpeaker)
 	engine.SetCapabilities(test.ModelSpeaker, schema.CapabilitySpeak, schema.CapabilityClone)
+	engine.SetLanguages(test.ModelSpeaker, "en")
 	return newManagerWith(t, inference.WithEngine(engine))
 }
 

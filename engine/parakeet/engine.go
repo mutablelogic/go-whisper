@@ -32,9 +32,10 @@ type Engine struct {
 // Model is a Parakeet model, loaded into memory. Its transcriptions run at
 // the same time, each with its own state.
 type Model struct {
-	mu   sync.RWMutex // Held for writing to free the model, for reading to use it
-	ctx  *sys.Context
-	opts *segmenter.Opts
+	mu        sync.RWMutex // Held for writing to free the model, for reading to use it
+	ctx       *sys.Context
+	opts      *segmenter.Opts
+	languages []string // The languages it supports, or empty when they aren't known
 }
 
 var _ gowhisper.Engine = (*Engine)(nil)
@@ -101,5 +102,5 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (_ gowhisper.Ins
 	if handle == nil {
 		return nil, httpresponse.ErrInternalError.Withf("parakeet can't load %q", rel)
 	}
-	return &Model{ctx: handle, opts: e.opts}, nil
+	return &Model{ctx: handle, opts: e.opts, languages: languages(model)}, nil
 }
