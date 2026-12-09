@@ -17,6 +17,7 @@ type SpeakRequest struct {
 	Language string  `json:"language,omitempty" help:"Language of the text (two-letter code), or the model's"`
 	Speed    float32 `json:"speed,omitempty" help:"Speed of the speech, where 1 is the model's pace"`
 	Seed     *uint32 `json:"seed,omitempty" help:"Seed of the sampling, or a random one"`
+	Format   string  `json:"format,omitempty" enum:"wav,pcm" help:"Format of the audio: wav, or pcm, which is signed 16-bit little-endian samples, its channels interleaved"`
 
 	// The stored voice to clone, rather than one of the model's
 	Clip *VoiceClip `json:"-"`
@@ -29,6 +30,15 @@ type SpeakResult struct {
 	Samples    uint64  `json:"samples"`     // In each channel
 	Duration   float64 `json:"duration"`    // In seconds
 }
+
+///////////////////////////////////////////////////////////////////////////////
+// GLOBALS
+
+// The formats of spoken audio
+const (
+	FormatWAV = "wav" // WAV, streamed, so its sizes are the most it can hold
+	FormatPCM = "pcm" // Signed 16-bit little-endian samples, its channels interleaved
+)
 
 ///////////////////////////////////////////////////////////////////////////////
 // STRINGIFY

@@ -18,6 +18,7 @@ import (
 	schema "github.com/mutablelogic/go-whisper/schema"
 	taskhandler "github.com/mutablelogic/go-whisper/task/httphandler"
 	test "github.com/mutablelogic/go-whisper/test"
+	voice "github.com/mutablelogic/go-whisper/voice"
 	require "github.com/stretchr/testify/require"
 )
 
@@ -53,7 +54,8 @@ func newStreamingClient(t *testing.T) *httpclient.Client {
 }
 
 // handlers returns a function which registers the inference and task
-// handlers, of managers which run until the test ends
+// handlers, of managers which run until the test ends, with an engine "a",
+// whose models transcribe, and "b", whose model speaks
 func handlers(t *testing.T) func(*httprouter.Router) error {
 	t.Helper()
 	hub := test.NewHub(t)
@@ -62,8 +64,12 @@ func handlers(t *testing.T) func(*httprouter.Router) error {
 		hub.Add("owner/repo/"+id+".bin", id, true)
 		engine.SetFiles(id, schema.ModelFile{URL: "hf://owner/repo/" + id + ".bin"})
 	}
+	speaker := test.NewEngine("b", test.ModelSpeaker)
+	speaker.SetCapabilities(test.ModelSpeaker, schema.CapabilitySpeak)
+	voices, err := voice.New(t.TempDir())
+	require.NoError(t, err)
 	tasks := test.NewTaskManager(t)
-	manager, err := inference.New(t.TempDir(), tasks, inference.WithEngine(engine), inference.WithClientOpts(client.OptEndpoint(hub.URL())))
+	manager, err := inference.New(t.TempDir(), tasks, inference.WithEngine(engine, speaker), inference.WithVoices(voices), inference.WithClientOpts(client.OptEndpoint(hub.URL())))
 	require.NoError(t, err)
 	t.Cleanup(func() { manager.Close() })
 	ctx, stop := context.WithCancel(context.Background())

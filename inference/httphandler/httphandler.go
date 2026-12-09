@@ -1,6 +1,6 @@
 // Package httphandler serves the inference manager over HTTP: the models,
-// which are pulled into its cache, and transcriptions and translations,
-// which run as tasks
+// which are pulled into its cache, transcriptions, translations and speech,
+// which run as tasks, and the stored voices
 package httphandler
 
 import (
@@ -19,6 +19,7 @@ import (
 	types "github.com/mutablelogic/go-server/pkg/types"
 	gowhisper "github.com/mutablelogic/go-whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
+	schema "github.com/mutablelogic/go-whisper/schema"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -42,15 +43,48 @@ func RegisterHandlers(ctx context.Context, manager *inference.Manager, router *h
 	var documentation = openapi.ParseMarkdown(readme)
 	router.Spec().AddTag("Model", documentation.Section(2, "Model Operations").Body)
 	router.Spec().AddTag("Transcription", documentation.Section(2, "Transcription Operations").Body)
-	router.Spec().AddTagGroup("Inference", "Model", "Transcription")
+	router.Spec().AddTag("Speech", documentation.Section(2, "Speech Operations").Body)
+	router.Spec().AddTagGroup("Inference", "Model", "Transcription", "Speech")
 	return errors.Join(
 		modelHandlers(manager, router, documentation),
 		transcriptionHandlers(ctx, manager, router, documentation),
+		speakHandler(manager, router, documentation),
+		voiceHandlers(manager, router, documentation),
 	)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
+
+// finish waits for the task to finish, and returns nil when it's done, or
+// else the error it failed with, or ErrConflict when it was cancelled. When
+// the request is cancelled first, the task is cancelled, and finish waits
+// for that, so the task doesn't run on once the request has returned.
+func finish(ctx context.Context, manager *inference.Manager, task *schema.Task) error {
+	tasks := manager.Tasks()
+	record, err := tasks.Wait(ctx, task.Id)
+	if err != nil {
+		if record, err = tasks.Cancel(context.WithoutCancel(ctx), task.Id); errors.Is(err, httpresponse.ErrConflict) {
+			record, err = tasks.Wait(context.WithoutCancel(ctx), task.Id)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	switch record.State {
+	case schema.StateDone:
+		return nil
+	case schema.StateCancelled:
+		return httpresponse.ErrConflict.Withf("task %v was cancelled", task.Id)
+	case schema.StateError:
+		if record.Error != nil {
+			return record.Error
+		}
+		fallthrough
+	default:
+		return httpresponse.ErrInternalError.Withf("task %v is %s", task.Id, record.State)
+	}
+}
 
 // textStream returns a stream of events for the response, when the request
 // accepts text/event-stream first, or nil when it doesn't. Returns an error

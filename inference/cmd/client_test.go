@@ -21,6 +21,7 @@ import (
 	httphandler "github.com/mutablelogic/go-whisper/inference/httphandler"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	test "github.com/mutablelogic/go-whisper/test"
+	voice "github.com/mutablelogic/go-whisper/voice"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
 )
@@ -109,10 +110,42 @@ func Test_Client_003(t *testing.T) {
 ///////////////////////////////////////////////////////////////////////////////
 // HELPERS
 
+func Test_Client_004(t *testing.T) {
+	// Voices are stored, listed, updated and deleted, and text is spoken to
+	// a file
+	assert := assert.New(t)
+	ctx := newClientCommand(t)
+	out := cmd.Stdout(t)
+
+	create := cmd.VoiceCreateCmd{Name: "jfk", Path: "../../samples/jfk.wav", VoiceMeta: schema.VoiceMeta{Transcript: "ask not", Language: "en"}}
+	require.NoError(t, create.Run(ctx))
+	assert.Equal("Stored voice jfk (11.0s)\n", out.String())
+	out.Reset()
+	require.NoError(t, (&cmd.VoiceListCmd{}).Run(ctx))
+	assert.Contains(out.String(), "jfk")
+	out.Reset()
+	require.NoError(t, (&cmd.VoiceUpdateCmd{Name: "jfk", VoiceMeta: schema.VoiceMeta{Description: "A president"}}).Run(ctx))
+	assert.Contains(out.String(), "A president")
+	out.Reset()
+
+	file := filepath.Join(t.TempDir(), "speech.wav")
+	require.NoError(t, (&cmd.SpeakCmd{Model: test.ModelSpeaker, Text: []string{"one", "two"}, Voice: "jfk", Format: "wav", Out: file}).Run(ctx))
+	if data, err := os.ReadFile(file); assert.NoError(err) {
+		assert.Len(data, 44+2*test.SpeakerSamples*2)
+	}
+	require.NoError(t, (&cmd.SpeakCmd{Model: test.ModelSpeaker, Text: []string{"one"}, Format: "pcm"}).Run(ctx))
+	assert.Equal(test.SpeakerSamples*2, out.Len(), "to standard output")
+	out.Reset()
+
+	require.NoError(t, (&cmd.VoiceDeleteCmd{Name: "jfk"}).Run(ctx))
+	assert.Equal("Deleted voice jfk\n", out.String())
+	assert.Equal(http.StatusNotFound, status((&cmd.VoiceGetCmd{Name: "jfk"}).Run(ctx)))
+}
+
 // newClientCommand returns a command whose client calls a server of the
 // inference handlers, whose exchanges are checked against its OpenAPI
 // specification, with a fake engine, whose models are one and two, on a
-// fake hub
+// fake hub, an engine whose model speaks, and stored voices
 func newClientCommand(t *testing.T) command {
 	t.Helper()
 	hub := test.NewHub(t)
@@ -121,7 +154,11 @@ func newClientCommand(t *testing.T) command {
 		hub.Add("owner/repo/"+id+".bin", id, true)
 		engine.SetFiles(id, schema.ModelFile{URL: "hf://owner/repo/" + id + ".bin"})
 	}
-	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(engine), inference.WithClientOpts(client.OptEndpoint(hub.URL())))
+	speaker := test.NewEngine("b", test.ModelSpeaker)
+	speaker.SetCapabilities(test.ModelSpeaker, schema.CapabilitySpeak)
+	voices, err := voice.New(t.TempDir())
+	require.NoError(t, err)
+	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(engine, speaker), inference.WithVoices(voices), inference.WithClientOpts(client.OptEndpoint(hub.URL())))
 	require.NoError(t, err)
 	t.Cleanup(func() { manager.Close() })
 	ctx, stop := context.WithCancel(context.Background())

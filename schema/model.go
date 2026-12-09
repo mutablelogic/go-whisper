@@ -62,6 +62,8 @@ type ModelWithStatus struct {
 	Loaded    bool      `json:"loaded"`
 	LoadedAt  time.Time `json:"loaded_at,omitzero"`
 	ExpiresAt time.Time `json:"expires_at,omitzero"` // When it's kept loaded until
+	Voices    []string  `json:"voices,omitempty"`    // A loaded speaker's own voices, the first its default
+	Clones    bool      `json:"clones,omitempty"`    // Whether a loaded speaker clones stored voices
 }
 
 // ModelWithStatusList is a page of models with their status, and how many

@@ -14,11 +14,12 @@ import (
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// ClientCommands are the commands which call the models and transcription
-// APIs
+// ClientCommands are the commands which call the models, transcription and
+// speech APIs
 type ClientCommands struct {
 	ModelCommands
 	TranscribeCommands
+	SpeakCommands
 }
 
 ///////////////////////////////////////////////////////////////////////////////

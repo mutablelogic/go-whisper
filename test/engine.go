@@ -45,8 +45,14 @@ type none struct {
 	engine *Engine
 }
 
+// speaker is a model which speaks
+type speaker struct {
+	engine *Engine
+}
+
 var _ gowhisper.Engine = (*Engine)(nil)
 var _ gowhisper.Translator = (*translator)(nil)
+var _ gowhisper.Speaker = (*speaker)(nil)
 
 ///////////////////////////////////////////////////////////////////////////////
 // GLOBALS
@@ -56,6 +62,16 @@ const (
 	ModelFail        = "fail"        // Fails to load
 	ModelTranscriber = "transcriber" // Only transcribes
 	ModelNone        = "none"        // Neither transcribes nor translates
+	ModelSpeaker     = "speaker"     // Speaks, and clones voices
+)
+
+// The speaker's own voices, its sample rate, and the samples of each word
+// it speaks, which are SpeakerSample
+const (
+	SpeakerVoices     = "alice,bob"
+	SpeakerSampleRate = 24000
+	SpeakerSamples    = 100
+	SpeakerSample     = 0.5
 )
 
 // LoadTime is how long a model takes to load
@@ -158,6 +174,8 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (gowhisper.Insta
 		return &transcriber{engine: e}, nil
 	case ModelNone:
 		return &none{engine: e}, nil
+	case ModelSpeaker:
+		return &speaker{engine: e}, nil
 	default:
 		return &translator{transcriber{engine: e}}, nil
 	}
@@ -179,6 +197,39 @@ func (t *transcriber) Transcribe(ctx context.Context, r io.Reader, req schema.Tr
 		language = *req.Language
 	}
 	return lines(ctx, r, language, strings.TrimSpace, fn)
+}
+
+func (s *speaker) Close() error {
+	return s.engine.close()
+}
+
+// Voices returns the speaker's own voices, and that it clones voices
+func (s *speaker) Voices() ([]string, bool) {
+	return strings.Split(SpeakerVoices, ","), true
+}
+
+// Speak calls fn with SpeakerSamples samples of SpeakerSample for each word
+// of the text
+func (s *speaker) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper.AudioFn) (schema.SpeakResult, error) {
+	s.engine.request(req)
+	result := schema.SpeakResult{SampleRate: SpeakerSampleRate, Channels: 1}
+	for range strings.Fields(req.Text) {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		samples := make([]float32, SpeakerSamples)
+		for i := range samples {
+			samples[i] = SpeakerSample
+		}
+		if fn != nil {
+			if err := fn(samples, SpeakerSampleRate, 1); err != nil {
+				return result, err
+			}
+		}
+		result.Samples += SpeakerSamples
+	}
+	result.Duration = float64(result.Samples) / SpeakerSampleRate
+	return result, nil
 }
 
 // Translate returns a segment for each line read, in upper case

@@ -61,3 +61,41 @@ Translate audio into English, as `/transcribe` transcribes it. The values are `m
 ### GET /translate
 
 Translate live audio into English over a WebSocket, as `GET /transcribe` transcribes it, with the values of `POST /translate`.
+
+## Speech Operations
+
+Speech runs as a task, with a model which can `speak`. A model speaks in its own voices, which are in its record once it's loaded, or, when it `clones`, in a stored voice: a clip of someone speaking.
+
+### POST /speak
+
+Speak text, and stream the audio as it's made.
+
+- The body has the `model`, the `text`, and optionally the `voice`, `language`, `speed` (1 is the model's pace), `seed` and `format`.
+- The `voice` is one of the model's own, or else a stored voice, when the model clones voices. Without one, it's the model's default.
+- The `format` is `wav`, the default, whose sizes are the most they can be, as the length isn't known, or `pcm`: signed 16-bit little-endian samples, with the `rate` and `channels` in the content type.
+- Closing the request cancels the task.
+- An error before the audio starts is an error response. An error after it ends the response early. Returns 400 if the body is invalid, or the model can't speak, or 404 if no engine has the model, or there's no stored voice.
+
+### GET /voice
+
+List the stored voices, in the order of their names, a page at a time. A page has at most `limit` voices, starting at `offset`, and `count` is the number which match. Filter by `language`.
+
+### POST /voice
+
+Store a voice, from a clip of someone speaking: a WAV, MP3 or FLAC file, of 3 to 30 seconds.
+
+- The clip is the body, with the values in the query, or a `multipart/form-data` file, after the values.
+- The values are the `name`, a letter then letters, digits, underscores or hyphens, which ignores case, and optionally the `transcript` of the clip, its `language` and a `description`. Models clone a voice better with its transcript.
+- Returns 400 if the name or clip is invalid, or 409 if there's a voice with the name.
+
+### GET /voice/{name}
+
+Get a stored voice. Returns 404 if there's none.
+
+### PATCH /voice/{name}
+
+Replace a stored voice's `description`, `transcript` and `language`. Returns 404 if there's none.
+
+### DELETE /voice/{name}
+
+Delete a stored voice, and return it. Returns 404 if there's none.
