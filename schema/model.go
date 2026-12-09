@@ -22,7 +22,6 @@ type Model struct {
 	OwnedBy      string       `json:"owned_by,omitempty"`     // The engine which this model belongs to
 	Capabilities []Capability `json:"capabilities,omitempty"` // What the model can do
 	Voices       []string     `json:"voices,omitempty"`       // A speaker's own voices, the first its default
-	Clones       bool         `json:"clones,omitempty"`       // Whether a speaker clones a voice from a clip
 	Languages    []string     `json:"languages,omitempty"`    // Languages a speaker speaks, as two-letter codes
 	Files        []ModelFile  `json:"files,omitempty"`
 	Path         string       `json:"path,omitempty"`     // Its folder in the cache once pulled, such as ggerganov/whisper.cpp/ggml-base
