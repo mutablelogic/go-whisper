@@ -219,7 +219,7 @@ func (m *Manager) status(e entry) *schema.ModelWithStatus {
 			result.Loaded, result.LoadedAt, result.ExpiresAt = true, l.loadedAt, l.expiresAt
 			// The loaded speaker's voices, rather than the catalog's
 			if speaker, ok := l.instance.(gowhisper.Speaker); ok {
-				result.Voices, result.Clones = speaker.Voices(), speaker.Clones()
+				result.Voices = speaker.Voices()
 			}
 		}
 	default:

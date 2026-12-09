@@ -155,7 +155,7 @@ func newClientCommand(t *testing.T) command {
 		engine.SetFiles(id, schema.ModelFile{URL: "hf://owner/repo/" + id + ".bin"})
 	}
 	speaker := test.NewEngine("b", test.ModelSpeaker)
-	speaker.SetCapabilities(test.ModelSpeaker, schema.CapabilitySpeak)
+	speaker.SetCapabilities(test.ModelSpeaker, schema.CapabilitySpeak, schema.CapabilityClone)
 	voices, err := voice.New(t.TempDir())
 	require.NoError(t, err)
 	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(engine, speaker), inference.WithVoices(voices), inference.WithClientOpts(client.OptEndpoint(hub.URL())))

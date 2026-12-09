@@ -54,8 +54,8 @@ Models are in the engines' catalogs, and are pulled from Hugging Face, [whisper.
 
 Text to speech models are [ggml-org's GGUF](https://huggingface.co/ggml-org) models, each with its mmproj:
 
-| Model(s) | Voices | Clones stored voices |
-|----------|--------|----------------------|
+| Model(s) | Voices | `clone`: stored voices |
+|----------|--------|------------------------|
 | `Kokoro-82M-F32` | 54, such as `af_heart` | |
 | `tiny-voca-F32` | `M2`, `F2` | |
 | `Soprano-1.1-80M-*` | one | |

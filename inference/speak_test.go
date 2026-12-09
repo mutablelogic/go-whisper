@@ -74,7 +74,7 @@ func Test_Speak_003(t *testing.T) {
 	require.NoError(t, err)
 
 	engine := test.NewEngine("a", test.ModelSpeaker)
-	engine.SetCapabilities(test.ModelSpeaker, schema.CapabilitySpeak)
+	engine.SetCapabilities(test.ModelSpeaker, schema.CapabilitySpeak, schema.CapabilityClone)
 	manager := newManagerWith(t, inference.WithEngine(engine), inference.WithVoices(voices))
 	speak := func(v string) *schema.SpeakRequest {
 		record, err := manager.Speak(context.Background(), schema.SpeakRequest{Model: test.ModelSpeaker, Text: "hi", Voice: v}, nil)
@@ -98,7 +98,7 @@ func Test_Speak_003(t *testing.T) {
 	model, err := manager.GetModel(context.Background(), test.ModelSpeaker)
 	if assert.NoError(err) {
 		assert.Equal([]string{"alice", "bob"}, model.Voices)
-		assert.True(model.Clones)
+		assert.Contains(model.Capabilities, schema.CapabilityClone)
 	}
 }
 
@@ -106,7 +106,7 @@ func Test_Speak_003(t *testing.T) {
 func newSpeaker(t *testing.T) *inference.Manager {
 	t.Helper()
 	engine := test.NewEngine("a", "one", test.ModelSpeaker)
-	engine.SetCapabilities(test.ModelSpeaker, schema.CapabilitySpeak)
+	engine.SetCapabilities(test.ModelSpeaker, schema.CapabilitySpeak, schema.CapabilityClone)
 	return newManagerWith(t, inference.WithEngine(engine))
 }
 

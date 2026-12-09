@@ -107,7 +107,7 @@ func (t *speakTask) Delete() error {
 // is neither goes to the speaker, which can have a template for it.
 func (m *Manager) voice(ctx context.Context, speaker gowhisper.Speaker, req schema.SpeakRequest) (schema.SpeakRequest, error) {
 	voices := speaker.Voices()
-	if req.Voice == "" || slices.Contains(voices, req.Voice) || !speaker.Clones() || m.voices == nil {
+	if req.Voice == "" || slices.Contains(voices, req.Voice) || m.voices == nil || m.can(req.Model, schema.CapabilityClone) != nil {
 		return req, nil
 	}
 	clip, err := m.voices.Clip(ctx, req.Voice)

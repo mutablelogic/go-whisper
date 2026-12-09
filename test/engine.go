@@ -62,7 +62,7 @@ const (
 	ModelFail        = "fail"        // Fails to load
 	ModelTranscriber = "transcriber" // Only transcribes
 	ModelNone        = "none"        // Neither transcribes nor translates
-	ModelSpeaker     = "speaker"     // Speaks, and clones voices
+	ModelSpeaker     = "speaker"     // Speaks, and clones voices, with the capabilities set
 )
 
 // The speaker's own voices, its sample rate, and the samples of each word
@@ -206,11 +206,6 @@ func (s *speaker) Close() error {
 // Voices returns the speaker's own voices
 func (s *speaker) Voices() []string {
 	return strings.Split(SpeakerVoices, ",")
-}
-
-// Clones reports that the speaker clones voices
-func (s *speaker) Clones() bool {
-	return true
 }
 
 // Speak calls fn with SpeakerSamples samples of SpeakerSample for each word
