@@ -3,7 +3,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/mutablelogic/go-whisper.svg)](https://pkg.go.dev/github.com/mutablelogic/go-whisper)
 [![License](https://img.shields.io/badge/license-Apache-blue.svg)](LICENSE)
 
-A speech-to-text and translation server for [whisper.cpp](https://github.com/ggerganov/whisper.cpp) models, and NVIDIA's Parakeet through whisper.cpp's port, with GPU acceleration. Parakeet transcribes 25 European languages, which it detects: a language it's given is only checked, and it can't translate or diarize. It also speaks text, with [llama.cpp](https://github.com/ggml-org/llama.cpp)'s text to speech models.
+A speech-to-text, translation and text-to-speech serverwith GPU acceleration. Parakeet transcribes 25 European languages, which it detects: a language it's given is only checked, and it can't translate or diarize. It also speaks text, with [llama.cpp](https://github.com/ggml-org/llama.cpp)'s text to speech models.
 
 ## Features
 
@@ -40,7 +40,7 @@ gowhisper openapi
 
 ```
 
-See the [Command Line Client](#command-line-client), the [API Reference](doc/API.md), or the OpenAPI specification the server serves at `/api/openapi.html`.
+See the [Command Line Client](#command-line-client), the [API Reference](doc/API.md), or the OpenAPI specification the server serves at `/api/openapi.html`. [Examples](examples/README.md) use the API from Go, or the engines without a server.
 
 ## Model Support
 
@@ -136,7 +136,7 @@ The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make 
 - `sys` contains the bindings to the `whisper.cpp` library, [`sys/whisper`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/whisper), and its port of NVIDIA's Parakeet, [`sys/parakeet`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/parakeet), the bindings to llama.cpp's text to speech, [`sys/llamacpp`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/llamacpp), and `sys/ggml`, which loads ggml's GPU backends at runtime
 - `third_party` has submodules: docker-cudaml, which builds ggml, whisper.cpp and llama.cpp, and go-media, which builds FFmpeg
 
-See [Using go-whisper from Go](doc/golang.md) for an example of the engines and tasks.
+See [Using go-whisper from Go](doc/golang.md) for how the engines and tasks fit together, and [examples](examples/README.md) for programs which transcribe, speak and clone voices, with or without a server.
 
 ### Architecture
 
