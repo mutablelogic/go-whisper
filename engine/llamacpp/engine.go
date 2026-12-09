@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	// Packages
@@ -33,11 +34,12 @@ type Engine struct {
 // Model is a text to speech model, and its audio pipeline, loaded into
 // memory. It speaks one request at a time.
 type Model struct {
-	sem    chan struct{} // Held to speak, or to close
-	id     string
-	model  *sys.Model
-	speech *sys.Speech
-	voices []string // The model's own voices, the first its default
+	sem       chan struct{} // Held to speak, or to close
+	id        string
+	model     *sys.Model
+	speech    *sys.Speech
+	voices    []string // The model's own voices, the first its default
+	languages []string // The languages it speaks, from the catalog
 	opts
 }
 
@@ -134,5 +136,5 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (_ gowhisper.Ins
 		return nil, errors.Join(httpresponse.ErrInternalError.Withf("llama.cpp can't speak with %q: %v", mmproj, err), m.Close())
 	}
 	info := speech.Info()
-	return &Model{sem: make(chan struct{}, 1), id: model.Id, model: m, speech: speech, voices: info.Voices, opts: e.opts}, nil
+	return &Model{sem: make(chan struct{}, 1), id: model.Id, model: m, speech: speech, voices: info.Voices, languages: slices.Clone(model.Languages), opts: e.opts}, nil
 }

@@ -374,3 +374,23 @@ func download(url, path string) error {
 	}
 	return os.Rename(f.Name(), path)
 }
+
+func Test_Speakable_001(t *testing.T) {
+	// Addresses are said in the language: a web address without its
+	// scheme, www, query, fragment or trailing slash, and the text's
+	// punctuation after it is kept
+	assert := assert.New(t)
+	for _, c := range []struct{ language, text, want string }{
+		{"en", "See http://www.apache.org/licenses/ for more.", "See apache dot org slash licenses for more."},
+		{"EN", "Go to https://github.com/mutablelogic/go-whisper.", "Go to github dot com slash mutablelogic slash go whisper."},
+		{"en", "(www.example.com/a/file.html?x=1#top)", "(example dot com slash a slash file dot html)"},
+		{"en", "Mail jo.bloggs@example.co.uk, today", "Mail jo dot bloggs at example dot co dot uk, today"},
+		{"de", "Siehe https://www.apache.org/licenses/.", "Siehe apache Punkt org Schrägstrich licenses."},
+		{"fr", "Écrivez à info@exemple.fr", "Écrivez à info arobase exemple point fr"},
+		{"", "See http://www.apache.org/licenses/ for more.", "See apache.org for more."},
+		{"xx", "Mail jo@example.com", "Mail jo@example.com"},
+		{"en", "Version 2.0, and e.g. this, aren't addresses.", "Version 2.0, and e.g. this, aren't addresses."},
+	} {
+		assert.Equal(c.want, llamacpp.Speakable(c.text, c.language), c.text)
+	}
+}

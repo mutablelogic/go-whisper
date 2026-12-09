@@ -169,7 +169,13 @@ func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper
 			result.Duration = float64(result.Samples) / float64(result.SampleRate)
 		}
 	}()
-	for _, chunk := range chunks(sentences(req.Text)) {
+	// The text, with its addresses as they're said in its language: the
+	// request's, or the voice's, or the model's, when it speaks one
+	language := params.Lang
+	if language == "" && len(m.languages) == 1 {
+		language = m.languages[0]
+	}
+	for _, chunk := range chunks(sentences(speakable(req.Text, language))) {
 		if _, err := m.speech.Speak(ctx, lctx, sampler, chunk, params, func(samples []float32, sampleRate int) error {
 			result.SampleRate = sampleRate
 			result.Samples += uint64(len(samples) / result.Channels)

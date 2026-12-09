@@ -23,3 +23,6 @@ var VoiceList = voiceList
 func (m *Model) Clones() bool {
 	return m.speech.Info().SpeakerRef
 }
+
+// Speakable is speakable, for the tests
+var Speakable = speakable
