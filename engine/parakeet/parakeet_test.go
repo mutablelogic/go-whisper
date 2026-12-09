@@ -111,7 +111,7 @@ func Test_Transcribe_001(t *testing.T) {
 }
 
 func Test_Transcribe_002(t *testing.T) {
-	// A language it doesn't speak, and diarizing, are errors
+	// A language it doesn't support, and diarizing, are errors
 	assert := assert.New(t)
 	model := load(t)
 	for _, language := range []string{"ja", "xx"} {

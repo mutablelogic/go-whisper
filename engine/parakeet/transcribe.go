@@ -37,7 +37,7 @@ var onRun func(samples []float32)
 
 // Transcribe reads audio from r, and calls fn with each segment of text in
 // the audio's language. Parakeet detects the language, and can't be told
-// it, or report it, so a language is only checked against those it speaks,
+// it, or report it, so a language is only checked against those it supports,
 // and the segments have none. Parakeet has no prompt or temperature, so they're
 // ignored, and it doesn't diarize.
 func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.TranscribeRequest, fn gowhisper.SegmentFn) (err error) {
@@ -46,10 +46,10 @@ func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.Transcri
 	)
 	defer func() { endSpan(err) }()
 
-	// Parakeet detects the language, so one it speaks is accepted, and not
+	// Parakeet detects the language, so one it supports is accepted, and not
 	// passed on
-	if req.Language != nil && !(schema.Model{Languages: m.languages}).Speaks(*req.Language) {
-		return httpresponse.ErrBadRequest.Withf("model doesn't speak %q", *req.Language)
+	if req.Language != nil && !(schema.Model{Languages: m.languages}).HasLanguage(*req.Language) {
+		return httpresponse.ErrBadRequest.Withf("model doesn't support %q", *req.Language)
 	}
 	if req.Diarize != nil && *req.Diarize {
 		return httpresponse.ErrBadRequest.With("model can't diarize")

@@ -38,7 +38,7 @@ var catalog = sync.OnceValues(func() ([]schema.Model, error) {
 // PUBLIC METHODS
 
 // Catalog returns the models which whisper.cpp runs, which can be
-// downloaded, with what each can do, and the languages each speaks
+// downloaded, with what each can do, and the languages each supports
 func (e *Engine) Catalog(ctx context.Context) (_ []schema.Model, err error) {
 	ctx, endSpan := otel.StartSpan(e.opts.Tracer(), ctx, "whisper.Catalog")
 	defer func() { endSpan(err) }()

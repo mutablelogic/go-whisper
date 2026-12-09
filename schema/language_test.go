@@ -20,14 +20,14 @@ func TestLanguageCode(t *testing.T) {
 	assert.Equal("xx", schema.LanguageCode("xx"))
 }
 
-func TestModelSpeaks(t *testing.T) {
+func TestModelHasLanguage(t *testing.T) {
 	assert := assert.New(t)
 	model := schema.Model{Languages: []string{"en", "de"}}
-	assert.True(model.Speaks("de"))
-	assert.True(model.Speaks("German"))
-	assert.True(model.Speaks("en-gb"))
-	assert.True(model.Speaks("auto"))
-	assert.True(model.Speaks(""))
-	assert.False(model.Speaks("fr"))
-	assert.True(schema.Model{}.Speaks("fr"), "languages aren't known")
+	assert.True(model.HasLanguage("de"))
+	assert.True(model.HasLanguage("German"))
+	assert.True(model.HasLanguage("en-gb"))
+	assert.True(model.HasLanguage("auto"))
+	assert.True(model.HasLanguage(""))
+	assert.False(model.HasLanguage("fr"))
+	assert.True(schema.Model{}.HasLanguage("fr"), "languages aren't known")
 }

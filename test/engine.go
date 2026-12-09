@@ -91,7 +91,7 @@ func (e *Engine) SetCapabilities(id string, capabilities ...schema.Capability) {
 	}
 }
 
-// SetLanguages sets the languages a model speaks
+// SetLanguages sets the languages a model supports
 func (e *Engine) SetLanguages(id string, languages ...string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()

@@ -35,7 +35,7 @@ type Model struct {
 	mu        sync.RWMutex // Held for writing to free the model, for reading to use it
 	ctx       *sys.Context
 	opts      *segmenter.Opts
-	languages []string // The languages it speaks, or empty when they aren't known
+	languages []string // The languages it supports, or empty when they aren't known
 }
 
 var _ gowhisper.Engine = (*Engine)(nil)

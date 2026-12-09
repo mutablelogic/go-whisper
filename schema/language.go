@@ -132,9 +132,9 @@ func LanguageCode(language string) string {
 	return language
 }
 
-// Speaks reports whether the model speaks the language, which it does
-// when it's empty or "auto", or the model doesn't list its languages
-func (m Model) Speaks(language string) bool {
+// HasLanguage reports whether the model supports the language, which it
+// does when it's empty or "auto", or the model doesn't list its languages
+func (m Model) HasLanguage(language string) bool {
 	code := LanguageCode(language)
 	return code == "" || len(m.Languages) == 0 || slices.Contains(m.Languages, code)
 }

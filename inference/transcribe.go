@@ -127,7 +127,7 @@ func (t *transcribeTask) Delete() error {
 // PRIVATE METHODS
 
 // can returns an error unless an engine has the model, and it has the
-// capabilities, and speaks the language, when it isn't empty
+// capabilities, and supports the language, when it isn't empty
 func (m *Manager) can(id, language string, capabilities ...schema.Capability) error {
 	model, _, err := m.Model(context.Background(), id)
 	if err != nil {
@@ -138,8 +138,8 @@ func (m *Manager) can(id, language string, capabilities ...schema.Capability) er
 			return httpresponse.ErrBadRequest.Withf("model %q can't %s", id, c)
 		}
 	}
-	if !model.Speaks(language) {
-		return httpresponse.ErrBadRequest.Withf("model %q doesn't speak %q", id, language)
+	if !model.HasLanguage(language) {
+		return httpresponse.ErrBadRequest.Withf("model %q doesn't support %q", id, language)
 	}
 	return nil
 }

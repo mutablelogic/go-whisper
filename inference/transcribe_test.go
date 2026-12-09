@@ -84,7 +84,7 @@ func Test_Transcribe_003(t *testing.T) {
 	_, err = manager.Translate(ctx, r, schema.TranslateRequest{Model: "one"}, nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 
-	// A language the model doesn't speak, by code or name
+	// A language the model doesn't support, by code or name
 	a.SetLanguages("one", "en", "de")
 	in := func(language string) schema.TranscribeRequest {
 		return schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: "one", Language: &language}}

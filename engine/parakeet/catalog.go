@@ -58,7 +58,7 @@ func (e *Engine) Catalog(ctx context.Context) (_ []schema.Model, err error) {
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
-// languages returns the languages a model speaks, from the catalog, as a
+// languages returns the languages a model supports, from the catalog, as a
 // model pulled before they were in it has none
 func languages(model *schema.Model) []string {
 	if models, err := catalog(); err == nil {
