@@ -261,10 +261,9 @@ func (m *Manager) Clip(ctx context.Context, name string) (*schema.VoiceClip, err
 		return nil, err
 	}
 	return &schema.VoiceClip{
-		Name:       voice.Name,
-		Path:       filepath.Join(m.folder(name), voice.File),
-		Transcript: voice.Transcript,
-		Language:   voice.Language,
+		VoiceMeta: voice.VoiceMeta,
+		Name:      voice.Name,
+		Path:      filepath.Join(m.folder(name), voice.File),
 	}, nil
 }
 
