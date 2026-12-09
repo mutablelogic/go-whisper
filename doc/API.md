@@ -54,7 +54,7 @@ curl -F model=ggml-tiny.en -F audio=@samples/jfk.wav localhost:8081/api/translat
 | `DELETE /api/voice/{name}` | Delete a stored voice |
 
 - The body of a speech is `model`, `text`, and optionally `voice`, `language`, `speed` (1 is the model's pace), `seed` and `format`.
-- The `voice` is one of the model's own, which are in its record once it's loaded, or else a stored voice, when the model `clones`.
+- The `voice` is one of the model's own, which are in its record, the first its default, or else a stored voice, when the model `clones`.
 - The `format` is `wav` (the default), or `pcm`: signed 16-bit little-endian samples, with the `rate` and `channels` in the content type.
 - The text is spoken a sentence, then longer chunks, at a time, so the audio starts after the first sentence. Closing the request cancels its task.
 - An error before the audio starts is an error response. One after it ends the audio early.

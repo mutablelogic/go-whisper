@@ -217,6 +217,7 @@ func (m *Manager) status(e entry) *schema.ModelWithStatus {
 	case <-l.ready:
 		if l.err == nil {
 			result.Loaded, result.LoadedAt, result.ExpiresAt = true, l.loadedAt, l.expiresAt
+			// The loaded speaker's voices, rather than the catalog's
 			if speaker, ok := l.instance.(gowhisper.Speaker); ok {
 				result.Voices, result.Clones = speaker.Voices(), speaker.Clones()
 			}

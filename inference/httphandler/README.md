@@ -64,7 +64,7 @@ Translate live audio into English over a WebSocket, as `GET /transcribe` transcr
 
 ## Speech Operations
 
-Speech runs as a task, with a model which can `speak`. A model speaks in its own voices, which are in its record once it's loaded, or, when it `clones`, in a stored voice: a clip of someone speaking.
+Speech runs as a task, with a model which can `speak`. A model speaks in its own voices, which are in its record, the first its default, or, when it `clones`, in a stored voice: a clip of someone speaking.
 
 ### POST /speak
 
