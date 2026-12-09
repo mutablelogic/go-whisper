@@ -3,12 +3,13 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/mutablelogic/go-whisper.svg)](https://pkg.go.dev/github.com/mutablelogic/go-whisper)
 [![License](https://img.shields.io/badge/license-Apache-blue.svg)](LICENSE)
 
-A speech-to-text and translation server for [whisper.cpp](https://github.com/ggerganov/whisper.cpp) models, and NVIDIA's Parakeet through whisper.cpp's port, with GPU acceleration. Parakeet transcribes 25 European languages, which it detects: it can't be given a language, translate or diarize.
+A speech-to-text and translation server for [whisper.cpp](https://github.com/ggerganov/whisper.cpp) models, and NVIDIA's Parakeet through whisper.cpp's port, with GPU acceleration. Parakeet transcribes 25 European languages, which it detects: it can't be given a language, translate or diarize. It also speaks text, with [llama.cpp](https://github.com/ggml-org/llama.cpp)'s text to speech models.
 
 ## Features
 
 - **HTTP API**: pull models from Hugging Face, transcribe and translate audio as it's uploaded, or live over a WebSocket, with results as JSON or a stream of segments
-- **Tasks**: each transcription is a task, whose record is kept
+- **Text to speech**: Kokoro, tiny-voca, Soprano and Qwen3-TTS, streamed as WAV or PCM as they speak, in their own voices or stored ones, which Qwen3-TTS clones
+- **Tasks**: each transcription or speech is a task, whose record is kept
 - **Docker**: one image picks CUDA, Vulkan or the CPU at runtime
 - **GPU Support**: CUDA, Vulkan, and Metal (macOS)
 
@@ -28,6 +29,9 @@ curl -X POST localhost:8081/api/model -H 'Content-Type: application/json' -d '{"
 # Transcribe, or stream the segments as they're transcribed
 curl --data-binary @your-audio.wav 'localhost:8081/api/transcribe?model=ggml-medium-q5_0'
 curl --data-binary @your-audio.wav -H 'Accept: text/event-stream' 'localhost:8081/api/transcribe?model=ggml-medium-q5_0'
+
+# Speak, once Kokoro-82M-F32 is pulled
+curl localhost:8081/api/speak -H 'Content-Type: application/json' -d '{"model":"Kokoro-82M-F32","voice":"af_heart","text":"Hello, world."}' -o hello.wav
 ```
 
 See the [API Reference](doc/API.md), or the OpenAPI spec the server serves at `/api/openapi.html`.
@@ -48,6 +52,15 @@ Models are in the engines' catalogs, and are pulled from Hugging Face, [whisper.
 | GGML Whisper `ggml-small.en-tdrz.bin`[^1] | ✅ |  | ✅ | ✅ |
 | GGML Parakeet `ggml-parakeet-tdt-0.6b-v3-*.bin`[^2] | ✅ |  |  | ✅ |
 
+Text to speech models are [ggml-org's GGUF](https://huggingface.co/ggml-org) models, each with its mmproj:
+
+| Model(s) | Voices | Clones stored voices |
+|----------|--------|----------------------|
+| `Kokoro-82M-F32` | 54, such as `af_heart` | |
+| `tiny-voca-F32` | `M2`, `F2` | |
+| `Soprano-1.1-80M-*` | one | |
+| `Qwen3-TTS-12Hz-1.7B-Base-*` | none | ✅ |
+
 [^1]: <https://huggingface.co/akashmjn/tinydiarize-whisper.cpp>
 [^2]: NVIDIA's Parakeet TDT 0.6B v3, in 25 European languages, which it detects: a request can't set the language, and the result has none.
 
@@ -57,7 +70,7 @@ Docker images [are available](https://github.com/orgs/mutablelogic/packages?repo
 
 ## Running the Server
 
-`gowhisper run` runs the server. Its data folder is `$XDG_DATA_HOME/gowhisper` on Linux, and `~/Library/Application Support/gowhisper` on macOS: models are in its `models` folder, and tasks' records in its `tasks` folder.
+`gowhisper run` runs the server. Its data folder is `$XDG_DATA_HOME/gowhisper` on Linux, and `~/Library/Application Support/gowhisper` on macOS: models are in its `models` folder, stored voices in its `voices` folder, and tasks' records in its `tasks` folder.
 
 | Flag | Description | Default |
 |------|-------------|---------|
@@ -65,6 +78,7 @@ Docker images [are available](https://github.com/orgs/mutablelogic/packages?repo
 | `--http.prefix` | The API's path | `/api` |
 | `--[no-]whisper` | Load whisper.cpp's models | on |
 | `--[no-]parakeet` | Load Parakeet's models | on |
+| `--[no-]llamacpp` | Load llama.cpp's text to speech models | on |
 | `--vad` | Voice activity detection, which decides audio isn't speech: `none`, `quality`, `low-bitrate`, `aggressive` or `very-aggressive` | `none` |
 | `--window` | The longest audio a model runs on at once, cut at a pause, 1s to 30m | `5m` |
 | `--task-retention` | How long a finished task's record is kept, or `0` to keep them | `24h` |
@@ -85,6 +99,12 @@ The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make 
 | `model-delete <id>` | Delete a model |
 | `transcribe <model> <file>` | Transcribe audio, a segment a line; `-` reads standard input (`--language`, `--prompt`, `--temperature`, `--diarize`) |
 | `translate <model> <file>` | Translate audio into English |
+| `speak <model> <text>` | Speak text to `--out`, or standard output when it isn't a terminal; `-` reads standard input (`--voice`, `--language`, `--speed`, `--seed`, `--format wav\|pcm`) |
+| `voices` | List stored voices (`--language`, `--offset`, `--limit`) |
+| `voice <name>` | Get a stored voice |
+| `voice-create <name> <file>` | Store a voice from a 3 to 30 second clip (`--transcript`, `--language`, `--description`) |
+| `voice-update <name>` | Replace a stored voice's transcript, language and description |
+| `voice-delete <name>` | Delete a stored voice |
 | `tasks` | List tasks (`--state`, `--kind`, `--offset`, `--limit`) |
 | `task <id>` | Get a task |
 | `task-cancel <id>` | Cancel a queued or running task |

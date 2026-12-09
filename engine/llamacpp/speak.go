@@ -6,6 +6,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	// Packages
 	otel "github.com/mutablelogic/go-client/pkg/otel"
@@ -19,6 +21,14 @@ import (
 
 ///////////////////////////////////////////////////////////////////////////////
 // GLOBALS
+
+// minSentence is the fewest characters of a sentence which is spoken on
+// its own
+const minSentence = 20
+
+// maxChunk is the most characters spoken at once, unless a sentence is
+// longer
+const maxChunk = 300
 
 // maxContext is the most positions of a request's context, which keeps its
 // memory bounded: a model trained with more, such as Qwen3-TTS, with
@@ -35,8 +45,8 @@ func (m *Model) Voices() ([]string, bool) {
 }
 
 // Speak speaks the request's text, in a voice of the model's, or a clone of
-// the request's clip, calling fn, when it isn't nil, with the audio as it's
-// made. A voice which isn't one of the model's goes to its template, when
+// the request's clip, a sentence at a time, calling fn, when it isn't nil,
+// with the audio as it's made. A voice which isn't one of the model's goes to its template, when
 // it has one. It waits for the model to finish speaking another request,
 // unless the context is done first. Returns ErrBadRequest when there's no
 // text, the model hasn't the voice, or doesn't clone voices, or speaks only
@@ -107,8 +117,9 @@ func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper
 		return result, httpresponse.ErrBadRequest.Withf("model %q speaks only in cloned voices", m.id)
 	}
 
-	// A context and sampler for this request, whose context is the model's,
-	// rather than llama.cpp's default, which is too short for long speech
+	// A context and sampler for the request, whose context is the model's,
+	// rather than llama.cpp's default, which is too short for long speech.
+	// Each sentence clears them.
 	contextParams := sys.DefaultContextParams()
 	contextParams.NCtx = contextSize(m.model.ContextSize())
 	contextParams.Embeddings = true
@@ -133,17 +144,21 @@ func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper
 	}
 	defer func() { err = errors.Join(err, sampler.Close()) }()
 
-	// Speak
+	// Speak the text in chunks, so the first audio comes after the first
+	// sentence, rather than the whole text, as most models make an
+	// utterance's audio at once
 	result.Channels = max(info.Channels, 1)
-	if _, err := m.speech.Speak(ctx, lctx, sampler, req.Text, params, func(samples []float32, sampleRate int) error {
-		result.SampleRate = sampleRate
-		result.Samples += uint64(len(samples) / result.Channels)
-		if fn != nil {
-			return fn(samples, sampleRate, result.Channels)
+	for _, chunk := range chunks(sentences(req.Text)) {
+		if _, err := m.speech.Speak(ctx, lctx, sampler, chunk, params, func(samples []float32, sampleRate int) error {
+			result.SampleRate = sampleRate
+			result.Samples += uint64(len(samples) / result.Channels)
+			if fn != nil {
+				return fn(samples, sampleRate, result.Channels)
+			}
+			return nil
+		}); err != nil {
+			return result, err
 		}
-		return nil
-	}); err != nil {
-		return result, err
 	}
 	if result.SampleRate > 0 {
 		result.Duration = float64(result.Samples) / float64(result.SampleRate)
@@ -153,6 +168,66 @@ func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
+
+// chunks returns the sentences joined into chunks which are spoken in turn:
+// the first sentence, so the first audio comes soon, then chunks of at
+// least twice the length of the one before, as each has a cost, of at most
+// maxChunk characters, unless a sentence is longer, as some models, such as
+// Kokoro, speak only so much at once
+func chunks(sentences []string) []string {
+	var result []string
+	var chunk string
+	for _, sentence := range sentences {
+		switch {
+		case chunk == "":
+			chunk = sentence
+		case len(result) > 0 && utf8.RuneCountInString(chunk) < 2*utf8.RuneCountInString(result[len(result)-1]) && utf8.RuneCountInString(chunk)+1+utf8.RuneCountInString(sentence) <= maxChunk:
+			chunk += " " + sentence
+		default:
+			result = append(result, chunk)
+			chunk = sentence
+		}
+	}
+	if chunk != "" {
+		result = append(result, chunk)
+	}
+	return result
+}
+
+// sentences returns the text's sentences, each ending at a full stop,
+// question or exclamation mark, or a line's end, with any closing quotes or
+// brackets. A sentence shorter than minSentence joins the next, so that an
+// abbreviation, such as "Dr.", isn't spoken on its own.
+func sentences(text string) []string {
+	var result []string
+	var sentence strings.Builder
+	add := func(final bool) {
+		if s := strings.TrimSpace(sentence.String()); s != "" && (final || utf8.RuneCountInString(s) >= minSentence) {
+			result = append(result, s)
+			sentence.Reset()
+		}
+	}
+	runes := []rune(text)
+	for i := 0; i < len(runes); i++ {
+		r := runes[i]
+		sentence.WriteRune(r)
+		switch {
+		case r == '\n':
+			add(false)
+		case strings.ContainsRune(".!?…。！？", r):
+			// Closing quotes and brackets end the sentence too
+			for i+1 < len(runes) && strings.ContainsRune(`"')]}”’»`, runes[i+1]) {
+				i++
+				sentence.WriteRune(runes[i])
+			}
+			if i+1 == len(runes) || unicode.IsSpace(runes[i+1]) || r > unicode.MaxASCII {
+				add(false)
+			}
+		}
+	}
+	add(true)
+	return result
+}
 
 // contextSize returns the positions of a request's context: the model's
 // trained context, at most maxContext, or maxContext when it isn't known

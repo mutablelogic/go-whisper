@@ -42,9 +42,32 @@ curl -F model=ggml-tiny.en -F audio=@samples/jfk.wav localhost:8081/api/translat
 - A segment is sent when a pause, or the window's length, ends it: by default a 10s window and a 500ms gap.
 - The server closes the connection after `done`, or with 4000 plus the error's status, such as 4404.
 
+## Speech
+
+| Request | Description |
+| --- | --- |
+| `POST /api/speak` | Speak text, streaming the audio as it's made |
+| `GET /api/voice` | List stored voices. Query: `language`, `offset`, `limit` |
+| `POST /api/voice` | Store a voice, from a clip of 3 to 30 seconds |
+| `GET /api/voice/{name}` | Get a stored voice |
+| `PATCH /api/voice/{name}` | Replace a stored voice's `description`, `transcript` and `language` |
+| `DELETE /api/voice/{name}` | Delete a stored voice |
+
+- The body of a speech is `model`, `text`, and optionally `voice`, `language`, `speed` (1 is the model's pace), `seed` and `format`.
+- The `voice` is one of the model's own, which are in its record once it's loaded, or else a stored voice, when the model `clones`.
+- The `format` is `wav` (the default), or `pcm`: signed 16-bit little-endian samples, with the `rate` and `channels` in the content type.
+- The text is spoken a sentence, then longer chunks, at a time, so the audio starts after the first sentence. Closing the request cancels its task.
+- An error before the audio starts is an error response. One after it ends the audio early.
+- A voice's clip is a WAV, MP3 or FLAC file, the body with the values in the query, or a `multipart/form-data` file, after the values. The values are `name`, and optionally `transcript`, which helps a model clone it, `language` and `description`.
+
+```bash
+curl localhost:8081/api/speak -H 'Content-Type: application/json' -d '{"model":"Kokoro-82M-F32","voice":"af_heart","text":"Hello, world."}' -o hello.wav
+curl --data-binary @samples/jfk.wav 'localhost:8081/api/voice?name=jfk&language=en&transcript=ask+not+what+your+country+can+do+for+you'
+```
+
 ## Tasks
 
-Transcriptions and translations run as tasks. A task's record has its `id`, `kind`, `request`, `state` (`queued`, `running`, `done`, `error` or `cancelled`), `progress`, times and `error`, but not its output. Finished tasks' records are deleted after `--task-retention`.
+Transcriptions, translations and speech run as tasks. A task's record has its `id`, `kind`, `request`, `state` (`queued`, `running`, `done`, `error` or `cancelled`), `progress`, times and `error`, but not its output. Finished tasks' records are deleted after `--task-retention`.
 
 | Request | Description |
 | --- | --- |
@@ -76,6 +99,7 @@ result, err := client.Transcribe(ctx, file, schema.TranscribeRequest{TranslateRe
 	fmt.Println(s.Text)
 	return nil
 })
+audio, err := client.Speak(ctx, schema.SpeakRequest{Model: "Kokoro-82M-F32", Text: "Hello, world."}, file)
 ```
 
 - Models: `ListModels`, `GetModel`, `PullModel` (with a progress function), `DeleteModel`.

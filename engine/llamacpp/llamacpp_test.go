@@ -207,6 +207,46 @@ func Test_Speak_004(t *testing.T) {
 	}
 }
 
+func Test_Sentences_001(t *testing.T) {
+	// Text is split into sentences, at their ends and lines' ends, with
+	// short ones joined to the next
+	assert := assert.New(t)
+	for text, want := range map[string][]string{
+		"":              {},
+		"  ":            {},
+		"Hello":         {"Hello"},
+		"Hello. World.": {"Hello. World."},
+		"The quick brown fox jumps. Over the lazy dog, it said.":    {"The quick brown fox jumps.", "Over the lazy dog, it said."},
+		"Is this the first sentence? \"Yes, it is!\" Then a third.": {"Is this the first sentence?", "\"Yes, it is!\" Then a third."},
+		"Dr. Smith went to Washington today. He stayed.":            {"Dr. Smith went to Washington today.", "He stayed."},
+		"A list of things\nAnother line of text here":               {"A list of things\nAnother line of text here"},
+		"The first line of the text\nThe second line of the text":   {"The first line of the text", "The second line of the text"},
+		"Version 1.5 is out now, with fixes. Update it.":            {"Version 1.5 is out now, with fixes.", "Update it."},
+		"これは日本語の文章です。これは二つ目の文章です。":                                  {"これは日本語の文章です。これは二つ目の文章です。"},
+	} {
+		got := llamacpp.Sentences(text)
+		if len(want) == 0 {
+			assert.Empty(got, text)
+		} else {
+			assert.Equal(want, got, text)
+		}
+	}
+}
+
+func Test_Chunks_001(t *testing.T) {
+	// The first sentence is spoken on its own, then chunks of at least
+	// twice the one before, of at most 300 characters, unless a sentence is
+	// longer
+	assert := assert.New(t)
+	sentence := strings.Repeat("x", 29) + "." // 30 characters
+	long := strings.Repeat("y", 349) + "."
+	join := func(n int) string { return strings.TrimSpace(strings.Repeat(sentence+" ", n)) }
+	assert.Empty(llamacpp.Chunks(nil))
+	assert.Equal([]string{sentence}, llamacpp.Chunks([]string{sentence}))
+	assert.Equal([]string{join(1), join(2), join(4), join(8), join(9), join(1)}, llamacpp.Chunks(strings.Fields(join(25))))
+	assert.Equal([]string{sentence, long, sentence}, llamacpp.Chunks([]string{sentence, long, sentence}))
+}
+
 func Test_ContextSize_001(t *testing.T) {
 	// A request's context is the model's, at most 4096 positions
 	assert := assert.New(t)

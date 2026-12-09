@@ -9,3 +9,9 @@ func (m *Model) Hold() func() {
 
 // ContextSize is contextSize, for the tests
 var ContextSize = contextSize
+
+// Sentences is sentences, for the tests
+var Sentences = sentences
+
+// Chunks is chunks, for the tests
+var Chunks = chunks
