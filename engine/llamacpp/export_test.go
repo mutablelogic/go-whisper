@@ -9,3 +9,6 @@ func (m *Model) Hold() func() {
 
 // ContextSize is contextSize, for the tests
 var ContextSize = contextSize
+
+// VoiceList is voiceList, for the tests
+var VoiceList = voiceList
