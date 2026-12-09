@@ -85,6 +85,7 @@ const (
 	CapabilityTranslate  Capability = "translate"  // Speech to English text
 	CapabilityDiarize    Capability = "diarize"    // Marks where the speaker changes
 	CapabilitySpeak      Capability = "speak"      // Text to speech
+	CapabilityClone      Capability = "clone"      // Speaks in a voice cloned from a clip
 )
 
 ///////////////////////////////////////////////////////////////////////////////

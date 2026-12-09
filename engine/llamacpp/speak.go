@@ -39,11 +39,6 @@ func (m *Model) Voices() []string {
 	return slices.Clone(m.voices)
 }
 
-// Clones reports whether the model clones a voice from a clip
-func (m *Model) Clones() bool {
-	return m.clones
-}
-
 // Speak speaks the request's text, in a voice of the model's, or a clone of
 // the request's clip, calling fn, when it isn't nil, with the audio as it's
 // made. A voice which isn't one of the model's goes to its template, when
