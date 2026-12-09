@@ -105,8 +105,8 @@ The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make 
 - `inference/httphandler` is the HTTP API, and `inference/cmd` and `task/cmd` the server's flags
 - `cmd/gowhisper` is the server
 - `pkg` has the old service, client and remote engines, which are being replaced
-- `sys` contains the bindings to the `whisper.cpp` library, [`sys/whisper`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/whisper), and its port of NVIDIA's Parakeet, [`sys/parakeet`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/parakeet), and `sys/ggml`, which loads ggml's GPU backends at runtime
-- `third_party` has submodules: docker-cudaml, which builds ggml and whisper.cpp, and go-media, which builds FFmpeg
+- `sys` contains the bindings to the `whisper.cpp` library, [`sys/whisper`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/whisper), and its port of NVIDIA's Parakeet, [`sys/parakeet`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/parakeet), the bindings to llama.cpp's text to speech, [`sys/llamacpp`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/llamacpp), and `sys/ggml`, which loads ggml's GPU backends at runtime
+- `third_party` has submodules: docker-cudaml, which builds ggml, whisper.cpp and llama.cpp, and go-media, which builds FFmpeg
 
 See [Using go-whisper from Go](doc/golang.md) for an example of the engines and tasks.
 
