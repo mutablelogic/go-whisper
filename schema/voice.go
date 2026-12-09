@@ -28,14 +28,7 @@ type Voice struct {
 	SampleRate int       `json:"sample_rate"`         // Of the clip, in Hz, which is resampled to a model's
 	Duration   float64   `json:"duration"`            // Of the clip, in seconds
 	CreatedAt  time.Time `json:"created_at,omitzero"` // When it was stored
-}
-
-// VoiceClip is the clip of a voice which a request clones, and what's known
-// of it
-type VoiceClip struct {
-	VoiceMeta
-	Name string // Of the voice
-	Path string // Of the clip, a WAV, MP3 or FLAC file
+	Path       string    `json:"-"`                   // The clip's path, on the server
 }
 
 // VoiceListRequest is a request to list the stored voices, in the order of

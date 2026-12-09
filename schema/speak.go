@@ -19,7 +19,7 @@ type SpeakRequest struct {
 	Seed     *uint32 `json:"seed,omitempty" help:"Seed of the sampling, or a random one"`
 
 	// The stored voice to clone, rather than one of the model's
-	Clip *VoiceClip `json:"-"`
+	Clip *Voice `json:"-"`
 }
 
 // SpeakResult is the audio which was spoken
