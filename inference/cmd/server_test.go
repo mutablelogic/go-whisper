@@ -33,16 +33,16 @@ const (
 )
 
 func Test_Flags_001(t *testing.T) {
-	// Whisper and Parakeet are on, without voice activity detection, and with
-	// the default window, unless they're set
+	// Whisper, Parakeet and llama.cpp are on, without voice activity
+	// detection, and with the default window, unless they're set
 	assert := assert.New(t)
 	flags, err := parse(t)
 	if assert.NoError(err) {
-		assert.Equal(cmd.Flags{Whisper: true, Parakeet: true, VAD: "none", Window: 5 * time.Minute}, flags)
+		assert.Equal(cmd.Flags{Whisper: true, Parakeet: true, LlamaCpp: true, VAD: "none", Window: 5 * time.Minute}, flags)
 	}
-	flags, err = parse(t, "--no-whisper", "--no-parakeet", "--vad", "aggressive", "--window", "10s")
+	flags, err = parse(t, "--no-whisper", "--no-parakeet", "--no-llamacpp", "--vad", "aggressive", "--window", "10s")
 	if assert.NoError(err) {
-		assert.Equal(cmd.Flags{Whisper: false, Parakeet: false, VAD: "aggressive", Window: 10 * time.Second}, flags)
+		assert.Equal(cmd.Flags{Whisper: false, Parakeet: false, LlamaCpp: false, VAD: "aggressive", Window: 10 * time.Second}, flags)
 	}
 	_, err = parse(t, "--vad", "loud")
 	assert.Error(err)
@@ -68,10 +68,15 @@ func Test_WithInferenceManager_001(t *testing.T) {
 		if model, err := m.GetModel(ctx.Context(), "ggml-parakeet-tdt-0.6b-v3-q4_0"); assert.NoError(err) {
 			assert.Equal(schema.EngineParakeet, model.OwnedBy)
 		}
+		if model, err := m.GetModel(ctx.Context(), "Kokoro-82M-F32"); assert.NoError(err) {
+			assert.Equal(schema.EngineLlamaCpp, model.OwnedBy)
+		}
+		assert.NotNil(m.Voices())
 		return errFn
 	})
 	assert.ErrorIs(err, errFn)
 	assert.DirExists(filepath.Join(data, "models"))
+	assert.DirExists(filepath.Join(data, "voices"))
 	if assert.NotNil(manager) {
 		assert.False(manager.Running())
 	}
@@ -89,6 +94,7 @@ func Test_WithInferenceManager_005(t *testing.T) {
 	}))
 	assert.Contains(buf.String(), "level=INFO msg=engine name=whisper vad=none window=5m0s")
 	assert.Contains(buf.String(), "level=INFO msg=engine name=parakeet vad=none window=5m0s")
+	assert.Contains(buf.String(), "level=INFO msg=engine name=llamacpp")
 }
 
 func Test_WithInferenceManager_002(t *testing.T) {
@@ -145,8 +151,9 @@ type command struct {
 	ctx      context.Context
 	logger   *slog.Logger
 	dataDir  func() (string, error)
-	endpoint string // The client's endpoint
-	term     int    // The terminal's width, or zero when it isn't one
+	endpoint string       // The client's endpoint
+	speaker  *test.Engine // The engine whose model speaks
+	term     int          // The terminal's width, or zero when it isn't one
 	debug    bool
 }
 

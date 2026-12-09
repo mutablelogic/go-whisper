@@ -10,6 +10,12 @@ func (m *Model) Hold() func() {
 // ContextSize is contextSize, for the tests
 var ContextSize = contextSize
 
+// Sentences is sentences, for the tests
+var Sentences = sentences
+
+// Chunks is chunks, for the tests
+var Chunks = chunks
+
 // VoiceList is voiceList, for the tests
 var VoiceList = voiceList
 
@@ -17,3 +23,6 @@ var VoiceList = voiceList
 func (m *Model) Clones() bool {
 	return m.speech.Info().SpeakerRef
 }
+
+// Speakable is speakable, for the tests
+var Speakable = speakable

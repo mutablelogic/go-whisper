@@ -16,12 +16,14 @@ import (
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
 	gowhisper "github.com/mutablelogic/go-whisper"
+	llamacpp "github.com/mutablelogic/go-whisper/engine/llamacpp"
 	parakeet "github.com/mutablelogic/go-whisper/engine/parakeet"
 	whisper "github.com/mutablelogic/go-whisper/engine/whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
 	httphandler "github.com/mutablelogic/go-whisper/inference/httphandler"
 	ggml "github.com/mutablelogic/go-whisper/sys/ggml"
 	task "github.com/mutablelogic/go-whisper/task"
+	voice "github.com/mutablelogic/go-whisper/voice"
 	errgroup "golang.org/x/sync/errgroup"
 )
 
@@ -32,6 +34,7 @@ import (
 type Flags struct {
 	Whisper  bool          `name:"whisper" default:"true" negatable:"" help:"Load whisper.cpp's speech to text models"`
 	Parakeet bool          `name:"parakeet" default:"true" negatable:"" help:"Load Parakeet's speech to text models"`
+	LlamaCpp bool          `name:"llamacpp" default:"true" negatable:"" help:"Load llama.cpp's text to speech models"`
 	VAD      string        `name:"vad" enum:"none, quality, low-bitrate, aggressive, very-aggressive" default:"none" help:"How readily voice activity detection decides audio isn't speech: ${enum}"`
 	Window   time.Duration `name:"window" default:"5m" help:"The longest audio a model runs on at once, cut at a pause, between 1s and 30m"`
 }
@@ -40,8 +43,11 @@ type Flags struct {
 // GLOBALS
 
 // modelsDir is the folder in the command's data folder which the models are
-// pulled into
-const modelsDir = "models"
+// pulled into, and voicesDir the one which voices are stored in
+const (
+	modelsDir = "models"
+	voicesDir = "voices"
+)
 
 // vads are the voice activity detection flag's values
 var vads = map[string]whisper.VAD{
@@ -93,7 +99,11 @@ func (flags *Flags) WithInferenceManager(ctx server.Cmd, runner *cmd.RunServer, 
 	if err != nil {
 		return err
 	}
-	opts := []inference.Opt{inference.WithTracer(ctx.Tracer()), inference.WithClientOpts(clientOpts...)}
+	voices, err := voice.New(filepath.Join(data, voicesDir), voice.WithTracer(ctx.Tracer()))
+	if err != nil {
+		return err
+	}
+	opts := []inference.Opt{inference.WithTracer(ctx.Tracer()), inference.WithClientOpts(clientOpts...), inference.WithVoices(voices)}
 	for _, engine := range engines {
 		opts = append(opts, inference.WithEngine(engine))
 	}
@@ -191,6 +201,14 @@ func (flags *Flags) engines(ctx server.Cmd, dir string) ([]gowhisper.Engine, err
 			return nil, err
 		}
 		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", e.Name(), "vad", flags.VAD, "window", flags.Window.String())
+		result = append(result, e)
+	}
+	if flags.LlamaCpp {
+		e, err := llamacpp.New(dir, llamacpp.WithTracer(ctx.Tracer()))
+		if err != nil {
+			return nil, err
+		}
+		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", e.Name())
 		result = append(result, e)
 	}
 	if len(result) == 0 {

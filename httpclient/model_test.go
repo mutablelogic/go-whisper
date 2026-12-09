@@ -21,7 +21,7 @@ func Test_Model_001(t *testing.T) {
 	limit := uint64(1)
 	list, err := c.ListModels(ctx, schema.ModelListRequest{Limit: &limit})
 	if assert.NoError(err) {
-		assert.EqualValues(3, list.Count)
+		assert.EqualValues(4, list.Count)
 		if assert.Len(list.Body, 1) {
 			assert.Equal("one", list.Body[0].Id)
 		}

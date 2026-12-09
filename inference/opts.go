@@ -5,6 +5,7 @@ import (
 	client "github.com/mutablelogic/go-client"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	gowhisper "github.com/mutablelogic/go-whisper"
+	voice "github.com/mutablelogic/go-whisper/voice"
 	trace "go.opentelemetry.io/otel/trace"
 )
 
@@ -18,6 +19,7 @@ type opts struct {
 	engines    []gowhisper.Engine
 	tracer     trace.Tracer
 	clientOpts []client.ClientOpt
+	voices     *voice.Manager
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -70,6 +72,15 @@ func WithTracer(tracer trace.Tracer) Opt {
 func WithClientOpts(opt ...client.ClientOpt) Opt {
 	return func(o *opts) error {
 		o.clientOpts = append(o.clientOpts, opt...)
+		return nil
+	}
+}
+
+// WithVoices sets the stored voices, which models which clone voices speak
+// in, or nil for none
+func WithVoices(voices *voice.Manager) Opt {
+	return func(o *opts) error {
+		o.voices = voices
 		return nil
 	}
 }

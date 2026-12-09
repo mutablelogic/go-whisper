@@ -21,6 +21,7 @@ import (
 	httphandler "github.com/mutablelogic/go-whisper/inference/httphandler"
 	schema "github.com/mutablelogic/go-whisper/schema"
 	test "github.com/mutablelogic/go-whisper/test"
+	voice "github.com/mutablelogic/go-whisper/voice"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
 )
@@ -58,18 +59,20 @@ func Test_Client_002(t *testing.T) {
 	// with --debug, the transcription is printed
 	assert := assert.New(t)
 	ctx := newClientCommand(t)
-	out := cmd.Stdout(t)
+	out, report := cmd.Stdout(t), cmd.Stderr(t)
 	file := filepath.Join(t.TempDir(), "audio.wav")
 	require.NoError(t, os.WriteFile(file, []byte("hello\nworld\n"), 0o644))
 
 	transcribe := cmd.TranscribeCmd{TranslateCmd: cmd.TranslateCmd{Model: "one", Path: file, Language: "fr"}}
 	require.NoError(t, transcribe.Run(ctx))
 	assert.Equal("[00:00.000 --> 00:01.000] hello\n[00:01.000 --> 00:02.000] world\n", out.String())
+	assert.Equal("Pulling model one\n", report.String(), "pulled, as it wasn't")
 	out.Reset()
 
 	translate := cmd.TranslateCmd{Model: "one", Path: file}
 	require.NoError(t, translate.Run(ctx))
 	assert.Equal("[00:00.000 --> 00:01.000] HELLO\n[00:01.000 --> 00:02.000] WORLD\n", out.String())
+	assert.Equal("Pulling model one\n", report.String(), "once")
 	out.Reset()
 
 	// And as text and subtitles, whose cue is the segments joined
@@ -109,10 +112,65 @@ func Test_Client_003(t *testing.T) {
 ///////////////////////////////////////////////////////////////////////////////
 // HELPERS
 
+func Test_Client_004(t *testing.T) {
+	// Voices are stored, listed, updated and deleted, and text is spoken to
+	// a file
+	assert := assert.New(t)
+	ctx := newClientCommand(t)
+	out, report := cmd.Stdout(t), cmd.Stderr(t)
+
+	create := cmd.VoiceCreateCmd{Name: "jfk", Path: "../../samples/jfk.wav", VoiceMeta: schema.VoiceMeta{Transcript: "ask not", Language: "en"}}
+	require.NoError(t, create.Run(ctx))
+	assert.Equal("Stored voice jfk (11.0s)\n", out.String())
+	out.Reset()
+	require.NoError(t, (&cmd.VoiceListCmd{}).Run(ctx))
+	assert.Contains(out.String(), "jfk")
+	out.Reset()
+	require.NoError(t, (&cmd.VoiceUpdateCmd{Name: "jfk", VoiceMeta: schema.VoiceMeta{Description: "A president"}}).Run(ctx))
+	assert.Contains(out.String(), "A president")
+	out.Reset()
+
+	file := filepath.Join(t.TempDir(), "speech.wav")
+	require.NoError(t, (&cmd.SpeakCmd{Name: "JFK", Text: []string{"one", "two"}, Format: "wav", Out: file}).Run(ctx), "a voice, in the model which clones it")
+	if data, err := os.ReadFile(file); assert.NoError(err) {
+		assert.Len(data, 44+2*test.SpeakerSamples*2)
+	}
+	if reqs := ctx.speaker.Requests(); assert.NotEmpty(reqs) {
+		req := reqs[len(reqs)-1].(schema.SpeakRequest)
+		assert.Equal(test.ModelSpeaker, req.Model)
+		assert.Equal("jfk", req.Voice, "as it's listed")
+	}
+	assert.Equal("Pulling model speaker\n", report.String(), "pulled, as it wasn't")
+	require.NoError(t, (&cmd.SpeakCmd{Name: "jfk", Model: test.ModelSpeaker, Text: []string{"one"}, Format: "pcm"}).Run(ctx), "a voice, in the model given")
+	assert.Equal(test.SpeakerSamples*2, out.Len(), "to standard output")
+	assert.Equal("Pulling model speaker\n", report.String(), "once")
+	out.Reset()
+	text := filepath.Join(t.TempDir(), "text.txt")
+	require.NoError(t, os.WriteFile(text, []byte("one two\nthree\n"), 0o644))
+	require.NoError(t, (&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"@" + text}, Format: "pcm", Out: "-"}).Run(ctx), "a file's text, to standard output")
+	assert.Equal(3*test.SpeakerSamples*2, out.Len())
+	out.Reset()
+	assert.ErrorIs((&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"@" + text + ".missing"}, Format: "pcm"}).Run(ctx), os.ErrNotExist)
+	require.NoError(t, (&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"@one", "two"}, Format: "pcm"}).Run(ctx), "words, which aren't a file")
+	assert.Equal(2*test.SpeakerSamples*2, out.Len())
+	out.Reset()
+	require.NoError(t, (&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"one"}, Format: "pcm"}).Run(ctx), "a model, in its default voice")
+	if reqs := ctx.speaker.Requests(); assert.NotEmpty(reqs) {
+		assert.Empty(reqs[len(reqs)-1].(schema.SpeakRequest).Voice)
+	}
+	out.Reset()
+	assert.ErrorIs((&cmd.SpeakCmd{Name: "nobody", Text: []string{"one"}, Format: "pcm"}).Run(ctx), httpresponse.ErrNotFound, "neither")
+	assert.ErrorIs((&cmd.SpeakCmd{Name: "jfk", Model: "one", Text: []string{"one"}, Format: "pcm"}).Run(ctx), httpresponse.ErrNotFound, "a model which doesn't speak in it")
+
+	require.NoError(t, (&cmd.VoiceDeleteCmd{Name: "jfk"}).Run(ctx))
+	assert.Equal("Deleted voice jfk\n", out.String())
+	assert.Equal(http.StatusNotFound, status((&cmd.VoiceGetCmd{Name: "jfk"}).Run(ctx)))
+}
+
 // newClientCommand returns a command whose client calls a server of the
 // inference handlers, whose exchanges are checked against its OpenAPI
 // specification, with a fake engine, whose models are one and two, on a
-// fake hub
+// fake hub, an engine whose model speaks, and stored voices
 func newClientCommand(t *testing.T) command {
 	t.Helper()
 	hub := test.NewHub(t)
@@ -121,7 +179,13 @@ func newClientCommand(t *testing.T) command {
 		hub.Add("owner/repo/"+id+".bin", id, true)
 		engine.SetFiles(id, schema.ModelFile{URL: "hf://owner/repo/" + id + ".bin"})
 	}
-	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(engine), inference.WithClientOpts(client.OptEndpoint(hub.URL())))
+	speaker := test.NewEngine("b", test.ModelSpeaker)
+	speaker.SetCapabilities(test.ModelSpeaker, schema.CapabilitySpeak, schema.CapabilityClone)
+	hub.Add("owner/repo/speaker.bin", "speaker", true)
+	speaker.SetFiles(test.ModelSpeaker, schema.ModelFile{URL: "hf://owner/repo/speaker.bin"})
+	voices, err := voice.New(t.TempDir())
+	require.NoError(t, err)
+	manager, err := inference.New(t.TempDir(), test.NewTaskManager(t), inference.WithEngine(engine, speaker), inference.WithVoices(voices), inference.WithClientOpts(client.OptEndpoint(hub.URL())))
 	require.NoError(t, err)
 	t.Cleanup(func() { manager.Close() })
 	ctx, stop := context.WithCancel(context.Background())
@@ -129,7 +193,7 @@ func newClientCommand(t *testing.T) command {
 	server := servertest.NewServer(t, func(router *httprouter.Router) error {
 		return httphandler.RegisterHandlers(ctx, manager, router)
 	})
-	return command{ctx: context.Background(), endpoint: server.URL + servertest.Prefix}
+	return command{ctx: context.Background(), endpoint: server.URL + servertest.Prefix, speaker: speaker}
 }
 
 // status returns the HTTP status of an error, or zero

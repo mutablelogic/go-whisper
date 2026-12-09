@@ -317,7 +317,7 @@ func Test_Transcribe_011(t *testing.T) {
 	hub.Add("owner/repo/silent.bin", "silent", true)
 	engine.SetFiles(test.ModelSilent, schema.ModelFile{URL: "hf://owner/repo/silent.bin"})
 	engine.SetCapabilities(test.ModelSilent, schema.CapabilityTranscribe)
-	server := newServerOf(t, hub, engine)
+	server := newServerOf(t, hub, engine, nil)
 	status, body := do(t, http.MethodPost, server.URL+"/api/transcribe?model="+test.ModelSilent+"&language=de", "audio/wav", strings.NewReader("hallo\n"))
 	if assert.Equal(http.StatusOK, status, string(body)) {
 		assert.Empty(decode[schema.Transcription](t, body).Language)

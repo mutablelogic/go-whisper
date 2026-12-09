@@ -41,21 +41,31 @@ type TranscribeCmd struct {
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
-// Run transcribes the audio, printing each segment as it's transcribed
+// Run transcribes the audio, printing each segment as it's transcribed, once
+// the model is pulled
 func (cmd *TranscribeCmd) Run(ctx server.Cmd) error {
 	req := schema.TranscribeRequest{TranslateRequest: cmd.request()}
 	if cmd.Diarize {
 		req.Diarize = &cmd.Diarize
 	}
+	width := ctx.IsTerm()
 	return cmd.run(ctx, "inference.TranscribeCmd", func(ctx context.Context, client *httpclient.Client, r io.Reader, fn httpclient.SegmentFn) (*schema.Transcription, error) {
+		if err := pull(ctx, client, req.Model, width); err != nil {
+			return nil, err
+		}
 		return client.Transcribe(ctx, r, req, fn)
 	})
 }
 
-// Run translates the audio, printing each segment as it's translated
+// Run translates the audio, printing each segment as it's translated, once
+// the model is pulled
 func (cmd *TranslateCmd) Run(ctx server.Cmd) error {
 	req := cmd.request()
+	width := ctx.IsTerm()
 	return cmd.run(ctx, "inference.TranslateCmd", func(ctx context.Context, client *httpclient.Client, r io.Reader, fn httpclient.SegmentFn) (*schema.Transcription, error) {
+		if err := pull(ctx, client, req.Model, width); err != nil {
+			return nil, err
+		}
 		return client.Translate(ctx, r, req, fn)
 	})
 }

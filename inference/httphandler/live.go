@@ -147,7 +147,7 @@ func (e *socketEvents) Write(name string, data ...any) {
 func newSocketAudio() *socketAudio {
 	a := new(socketAudio)
 	a.cond = sync.NewCond(&a.mu)
-	a.buf.Write(wavHeader(liveSampleRate))
+	a.buf.Write(wavHeader(liveSampleRate, 1))
 	return a
 }
 
@@ -242,12 +242,11 @@ func (e statusError) Unwrap() error { return e.status }
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE FUNCTIONS
 
-// wavHeader returns the header of a WAV file of mono signed 16-bit
+// wavHeader returns the header of a WAV file of signed 16-bit
 // little-endian samples at the sample rate, whose length isn't known, so
 // it's the most a header can say
-func wavHeader(sampleRate uint32) []byte {
+func wavHeader(sampleRate uint32, channels uint16) []byte {
 	const (
-		channels      = 1
 		bitsPerSample = 16
 		unknown       = 0xFFFFFFFF
 	)

@@ -46,8 +46,14 @@ type none struct {
 	engine *Engine
 }
 
+// speaker is a model which speaks
+type speaker struct {
+	engine *Engine
+}
+
 var _ gowhisper.Engine = (*Engine)(nil)
 var _ gowhisper.Translator = (*translator)(nil)
+var _ gowhisper.Speaker = (*speaker)(nil)
 
 ///////////////////////////////////////////////////////////////////////////////
 // GLOBALS
@@ -58,6 +64,17 @@ const (
 	ModelTranscriber = "transcriber" // Only transcribes
 	ModelNone        = "none"        // Neither transcribes nor translates
 	ModelSilent      = "silent"      // Only transcribes, and reports no language, as Parakeet doesn't
+	ModelSpeaker     = "speaker"     // Speaks, and clones voices, with the capabilities set
+)
+
+// The speaker's own voices, its sample rate, and the samples of each word
+// it speaks, which are SpeakerSample
+const (
+	SpeakerVoices     = "alice,bob"
+	SpeakerSampleRate = 24000
+	SpeakerSamples    = 100
+	SpeakerSample     = 0.5
+	SpeakerFail       = "fail" // A word which fails, once the words before it are spoken
 )
 
 // LoadTime is how long a model takes to load
@@ -100,6 +117,17 @@ func (e *Engine) SetLanguages(id string, languages ...string) {
 	for i := range e.models {
 		if e.models[i].Id == id {
 			e.models[i].Languages = languages
+		}
+	}
+}
+
+// SetVoices sets a model's own voices, in its catalog
+func (e *Engine) SetVoices(id string, voices ...string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i := range e.models {
+		if e.models[i].Id == id {
+			e.models[i].Voices = voices
 		}
 	}
 }
@@ -153,6 +181,7 @@ func (e *Engine) Catalog(ctx context.Context) ([]schema.Model, error) {
 		model.OwnedBy = e.name
 		model.Capabilities = slices.Clone(model.Capabilities)
 		model.Files = slices.Clone(model.Files)
+		model.Voices = slices.Clone(model.Voices)
 		models[i] = model
 	}
 	return models, nil
@@ -173,6 +202,8 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model) (gowhisper.Insta
 		return &transcriber{engine: e, silent: true}, nil
 	case ModelNone:
 		return &none{engine: e}, nil
+	case ModelSpeaker:
+		return &speaker{engine: e}, nil
 	default:
 		return &translator{transcriber{engine: e}}, nil
 	}
@@ -197,6 +228,41 @@ func (t *transcriber) Transcribe(ctx context.Context, r io.Reader, req schema.Tr
 		language = ""
 	}
 	return lines(ctx, r, language, strings.TrimSpace, fn)
+}
+
+func (s *speaker) Close() error {
+	return s.engine.close()
+}
+
+// Voices returns the speaker's own voices
+func (s *speaker) Voices() []string {
+	return strings.Split(SpeakerVoices, ",")
+}
+
+// Speak calls fn with SpeakerSamples samples of SpeakerSample for each word
+// of the text, until the word SpeakerFail
+func (s *speaker) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper.AudioFn) (schema.SpeakResult, error) {
+	s.engine.request(req)
+	result := schema.SpeakResult{SampleRate: SpeakerSampleRate, Channels: 1}
+	for _, word := range strings.Fields(req.Text) {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		} else if word == SpeakerFail {
+			return result, errors.New("can't speak")
+		}
+		samples := make([]float32, SpeakerSamples)
+		for i := range samples {
+			samples[i] = SpeakerSample
+		}
+		if fn != nil {
+			if err := fn(samples, SpeakerSampleRate, 1); err != nil {
+				return result, err
+			}
+		}
+		result.Samples += SpeakerSamples
+	}
+	result.Duration = float64(result.Samples) / SpeakerSampleRate
+	return result, nil
 }
 
 // Translate returns a segment for each line read, in upper case

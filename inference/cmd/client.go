@@ -9,23 +9,29 @@ import (
 	otel "github.com/mutablelogic/go-client/pkg/otel"
 	server "github.com/mutablelogic/go-server"
 	httpclient "github.com/mutablelogic/go-whisper/httpclient"
+	term "golang.org/x/term"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// ClientCommands are the commands which call the models and transcription
-// APIs
+// ClientCommands are the commands which call the models, transcription and
+// speech APIs
 type ClientCommands struct {
 	ModelCommands
 	TranscribeCommands
+	SpeakCommands
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 // GLOBALS
 
-// stdout is where the commands write, which the tests replace
-var stdout io.Writer = os.Stdout
+// stdout is where the commands write, and stderr where they report what
+// they do besides, such as pulling a model, which the tests replace
+var (
+	stdout io.Writer = os.Stdout
+	stderr io.Writer = os.Stderr
+)
 
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
@@ -45,4 +51,13 @@ func WithClient(ctx server.Cmd, span string, fn func(context.Context, *httpclien
 	parent, endSpan := otel.StartSpan(ctx.Tracer(), ctx.Context(), span)
 	defer func() { endSpan(err) }()
 	return fn(parent, client)
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE FUNCTIONS
+
+// isTerminal returns true when the writer is a terminal
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
 }

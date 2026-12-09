@@ -1,5 +1,6 @@
 // Package httpclient is a client of the server's HTTP API, for models,
-// transcriptions and tasks, which needs none of the engines' libraries
+// transcriptions, speech, voices and tasks, which needs none of the
+// engines' libraries
 package httpclient
 
 import (

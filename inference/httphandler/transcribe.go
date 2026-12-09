@@ -184,31 +184,11 @@ func (t *transcription) run(ctx context.Context, query url.Values, audio io.Read
 	}
 	start()
 
-	// Wait for it to finish. When the request is cancelled first, cancel
-	// the task, and wait for that. The request is also cancelled when an
-	// upload's read fails, such as when the task is cancelled elsewhere,
-	// so the response says how the task finished.
-	tasks := t.manager.Tasks()
-	record, err := tasks.Wait(ctx, task.Id)
-	if err != nil {
-		if record, err = tasks.Cancel(context.WithoutCancel(ctx), task.Id); errors.Is(err, httpresponse.ErrConflict) {
-			record, err = tasks.Wait(context.WithoutCancel(ctx), task.Id)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	switch record.State {
-	case schema.StateDone:
-	case schema.StateCancelled:
-		return httpresponse.ErrConflict.Withf("task %v was cancelled", task.Id)
-	case schema.StateError:
-		if record.Error != nil {
-			return record.Error
-		}
-		fallthrough
-	default:
-		return httpresponse.ErrInternalError.Withf("task %v is %s", task.Id, record.State)
+	// Wait for it to finish. The request is also cancelled when an upload's
+	// read fails, such as when the task is cancelled elsewhere, so the
+	// response says how the task finished.
+	if err := finish(ctx, t.manager, task); err != nil {
+		return err
 	}
 
 	// The result's language is the segments', which is the one given, or

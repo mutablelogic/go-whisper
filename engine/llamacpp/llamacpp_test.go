@@ -251,6 +251,74 @@ func Test_Speak_004(t *testing.T) {
 	}
 }
 
+func Test_Sentences_001(t *testing.T) {
+	// Text is split into sentences, at their ends and paragraphs' ends,
+	// with short ones joined to the next, and lines joined in a paragraph
+	assert := assert.New(t)
+	for text, want := range map[string][]string{
+		"":              {},
+		"  ":            {},
+		"Hello":         {"Hello"},
+		"Hello. World.": {"Hello. World."},
+		"The quick brown fox jumps. Over the lazy dog, it said.":    {"The quick brown fox jumps.", "Over the lazy dog, it said."},
+		"Is this the first sentence? \"Yes, it is!\" Then a third.": {"Is this the first sentence?", "\"Yes, it is!\" Then a third."},
+		"Dr. Smith went to Washington today. He stayed.":            {"Dr. Smith went to Washington today.", "He stayed."},
+		"A list of things\nAnother line of text here":               {"A list of things Another line of text here"},
+		"The first paragraph of text\n\nThe second paragraph":       {"The first paragraph of text.", "The second paragraph"},
+		"A heading\n  \t\nThe body of the text, which follows it.":  {"A heading.", "The body of the text, which follows it."},
+		"Then, \"Sonnet 18\"\n\nShall I compare thee?":              {"Then, \"Sonnet 18\".", "Shall I compare thee?"},
+		"It comes from Hamlet:\n\nTo be, or not to be.":             {"It comes from Hamlet:", "To be, or not to be."},
+		"Is it a question?\n\nIt is.":                               {"Is it a question?", "It is."},
+		"見出し\n\n本文です。":                                              {"見出し。", "本文です。"},
+		"Text which is wrapped\n      mid-sentence, and indented.":  {"Text which is wrapped mid-sentence, and indented."},
+		"To be, or not to be,\nthat is the question:\r\nWhether.":   {"To be, or not to be, that is the question: Whether."},
+		"Version 1.5 is out now, with fixes. Update it.":            {"Version 1.5 is out now, with fixes.", "Update it."},
+		"これは日本語の文章です。これは二つ目の文章です。":                                  {"これは日本語の文章です。これは二つ目の文章です。"},
+	} {
+		got := llamacpp.Sentences(text)
+		if len(want) == 0 {
+			assert.Empty(got, text)
+		} else {
+			assert.Equal(want, got, text)
+		}
+	}
+}
+
+func Test_Sentences_002(t *testing.T) {
+	// Blank lines aren't sentences, and a long run of them is quick to skip
+	assert := assert.New(t)
+	assert.Equal([]string{"Hello. World."}, llamacpp.Sentences("\n\n\nHello. World.\n\n"))
+	start := time.Now()
+	assert.Equal([]string{"Hello. World."}, llamacpp.Sentences(strings.Repeat("\n", 1<<20)+"Hello. World."))
+	assert.Less(time.Since(start), time.Second)
+}
+
+func Test_Sentences_003(t *testing.T) {
+	// A paragraph without stops is split at a line's end, once it's a
+	// chunk long
+	assert := assert.New(t)
+	line := strings.Repeat("la ", 33) + "la" // 101 characters
+	got := llamacpp.Sentences(strings.Repeat(line+"\n", 7))
+	if assert.Len(got, 3) {
+		assert.Len(got[0], 3*len(line)+2, "three lines, joined")
+		assert.Len(got[2], len(line), "the last line")
+	}
+}
+
+func Test_Chunks_001(t *testing.T) {
+	// The first sentence is spoken on its own, then chunks of at least
+	// twice the one before, of at most 300 characters, unless a sentence is
+	// longer
+	assert := assert.New(t)
+	sentence := strings.Repeat("x", 29) + "." // 30 characters
+	long := strings.Repeat("y", 349) + "."
+	join := func(n int) string { return strings.TrimSpace(strings.Repeat(sentence+" ", n)) }
+	assert.Empty(llamacpp.Chunks(nil))
+	assert.Equal([]string{sentence}, llamacpp.Chunks([]string{sentence}))
+	assert.Equal([]string{join(1), join(2), join(4), join(8), join(9), join(1)}, llamacpp.Chunks(strings.Fields(join(25))))
+	assert.Equal([]string{sentence, long, sentence}, llamacpp.Chunks([]string{sentence, long, sentence}))
+}
+
 func Test_ContextSize_001(t *testing.T) {
 	// A request's context is the model's, at most 4096 positions
 	assert := assert.New(t)
@@ -309,4 +377,24 @@ func download(url, path string) error {
 		return err
 	}
 	return os.Rename(f.Name(), path)
+}
+
+func Test_Speakable_001(t *testing.T) {
+	// Addresses are said in the language: a web address without its
+	// scheme, www, query, fragment or trailing slash, and the text's
+	// punctuation after it is kept
+	assert := assert.New(t)
+	for _, c := range []struct{ language, text, want string }{
+		{"en", "See http://www.apache.org/licenses/ for more.", "See apache dot org slash licenses for more."},
+		{"EN", "Go to https://github.com/mutablelogic/go-whisper.", "Go to github dot com slash mutablelogic slash go whisper."},
+		{"en", "(www.example.com/a/file.html?x=1#top)", "(example dot com slash a slash file dot html)"},
+		{"en", "Mail jo.bloggs@example.co.uk, today", "Mail jo dot bloggs at example dot co dot uk, today"},
+		{"de", "Siehe https://www.apache.org/licenses/.", "Siehe apache Punkt org Schrägstrich licenses."},
+		{"fr", "Écrivez à info@exemple.fr", "Écrivez à info arobase exemple point fr"},
+		{"", "See http://www.apache.org/licenses/ for more.", "See apache.org for more."},
+		{"xx", "Mail jo@example.com", "Mail jo@example.com"},
+		{"en", "Version 2.0, and e.g. this, aren't addresses.", "Version 2.0, and e.g. this, aren't addresses."},
+	} {
+		assert.Equal(c.want, llamacpp.Speakable(c.text, c.language), c.text)
+	}
 }
