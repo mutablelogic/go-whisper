@@ -19,10 +19,10 @@ import (
 // errors.As still match the original error.
 //
 // An error which wraps a HTTP status code is returned as it is, and a
-// server's error response, such as a remote engine's, has its status. An
-// upload which ends before it should is a bad request, a deadline is a
-// gateway timeout, and a filesystem error has the status for it. Any other
-// error is an internal error. Returns nil when err is nil.
+// server's error response has its status. An upload which ends before it
+// should is a bad request, a deadline is a gateway timeout, and a
+// filesystem error has the status for it. Any other error is an internal
+// error. Returns nil when err is nil.
 func HTTPErr(err error) error {
 	if err == nil {
 		return nil

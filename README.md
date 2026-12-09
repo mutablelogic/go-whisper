@@ -7,13 +7,11 @@ A speech-to-text and translation server for [whisper.cpp](https://github.com/gge
 
 ## Features
 
-- **HTTP API**: pull models from Hugging Face, transcribe and translate audio as it's uploaded, or live over a WebSocket, with results as JSON or a stream of segments
-- **Text to speech**: Kokoro, tiny-voca, Soprano and Qwen3-TTS, streamed as WAV or PCM as they speak, in their own voices or stored ones, which Qwen3-TTS clones
-- **Tasks**: each transcription or speech is a task, whose record is kept
-- **Docker**: one image picks CUDA, Vulkan or the CPU at runtime
-- **GPU Support**: CUDA, Vulkan, and Metal (macOS)
-
-Remote engines (OpenAI, ElevenLabs) are being rewritten for the new API.
+- **Speech-to-text**: Transcribe and translate (to English) audio in real-time or from uploaded files
+- **Text-to-speech**: Kokoro, tiny-voca, Soprano and Qwen3-TTS, streamed as WAV, PCM, MP3, Opus or FLAC as they speak, in their own voices or stored ones
+- **Docker**: a Docker image which supports CUDA and Vulkan. Metal (macOS) is supported outside of Docker.
+- **HTTP API**: pull models from Hugging Face, transcribe and translate audio as it's uploaded with results as JSON or a stream of segments
+- **Integration**: Integrate capabilities directly into your applications via the HTTP client or Go Language module
 
 ## Quick Start
 
@@ -23,22 +21,34 @@ docker volume create whisper
 docker run -d --name whisper-server -v whisper:/data -p 8081:8081 \
   ghcr.io/mutablelogic/go-whisper run
 
+# Install the gowhisper client, and point it at the server
+CGO_ENABLED=0 go install -tags client github.com/mutablelogic/go-whisper/cmd/gowhisper@latest
+export GOWHISPER_ADDR=localhost:8081
+
 # Pull a model, and keep it loaded for an hour after each use
-curl -X POST localhost:8081/api/model -H 'Content-Type: application/json' -d '{"model":"ggml-medium-q5_0","keep_alive":3600000000000}'
+gowhisper model-pull ggml-medium-q5_0 --keep-alive 1h
 
-# Transcribe, or stream the segments as they're transcribed
-curl --data-binary @your-audio.wav 'localhost:8081/api/transcribe?model=ggml-medium-q5_0'
-curl --data-binary @your-audio.wav -H 'Accept: text/event-stream' 'localhost:8081/api/transcribe?model=ggml-medium-q5_0'
+# Transcribe, a segment a line as it's transcribed, or as subtitles
+gowhisper transcribe ggml-medium-q5_0 your-audio.wav
+gowhisper transcribe ggml-medium-q5_0 your-audio.wav --format srt
 
-# Speak, once Kokoro-82M-F32 is pulled
-curl localhost:8081/api/speak -H 'Content-Type: application/json' -d '{"model":"Kokoro-82M-F32","voice":"af_heart","text":"Hello, world."}' -o hello.wav
+# Speak in one of Kokoro's voices, which pulls the model first
+gowhisper speak af_heart "Hello, world." -o hello.mp3
+
+# Display the OpenAPI spec served by the server
+gowhisper openapi
+
 ```
 
-See the [API Reference](doc/API.md), or the OpenAPI spec the server serves at `/api/openapi.html`.
+See the [Command Line Client](#command-line-client), the [API Reference](doc/API.md), or the OpenAPI specification the server serves at `/api/openapi.html`.
 
 ## Model Support
 
-Models are in the engines' catalogs, and are pulled from Hugging Face, [whisper.cpp's](https://huggingface.co/ggerganov/whisper.cpp) and [Parakeet's](https://huggingface.co/ggml-org/parakeet-GGUF), with `POST /api/model`.
+Models are pulled from Hugging Face, which run on three inference "engines":
+
+1. [Whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) Speech-to-text engine
+2. [Parakeet](https://huggingface.co/ggml-org/parakeet-GGUF) Speech-to-text engine
+3. [Llama.cpp's](https://huggingface.co/ggml-org/llama.cpp) Text-to-speech engine
 
 - *Transcription* is the process of converting spoken language into written text, in any language supported by the model.
 - *Translation* is the process of converting spoken language into written text in English, regardless of the original language.
@@ -49,20 +59,17 @@ Models are in the engines' catalogs, and are pulled from Hugging Face, [whisper.
 |----------|---------------|-------------|-------------|-----------|
 | GGML Whisper `*-en.bin` | ✅ |  |  | ✅ |
 | GGML Whisper `*.bin` | ✅ | ✅ |  | ✅ |
-| GGML Whisper `ggml-small.en-tdrz.bin`[^1] | ✅ |  | ✅ | ✅ |
-| GGML Parakeet `ggml-parakeet-tdt-0.6b-v3-*.bin`[^2] | ✅ |  |  | ✅ |
+| GGML Whisper `ggml-small.en-tdrz.bin` | ✅ |  | ✅ | ✅ |
+| GGML Parakeet `ggml-parakeet-tdt-0.6b-v3-*.bin` | ✅ |  |  | ✅ |
 
 Text to speech models are [ggml-org's GGUF](https://huggingface.co/ggml-org) models, each with its mmproj:
 
 | Model(s) | Voices | `clone`: stored voices |
-|----------|--------|------------------------|
+| ---------- | -------- | ------------------------ |
 | `Kokoro-82M-F32` | 54, such as `af_heart` | |
 | `tiny-voca-F32` | `M2`, `F2` | |
 | `Soprano-1.1-80M-*` | one | |
-| `Qwen3-TTS-12Hz-1.7B-Base-*` | one | ✅ |
-
-[^1]: <https://huggingface.co/akashmjn/tinydiarize-whisper.cpp>
-[^2]: NVIDIA's Parakeet TDT 0.6B v3, in 25 European languages, which it detects: a request's language is only checked against them, and the result has none.
+| `Qwen3-TTS-12Hz-1.7B-Base-*` | cloned | ✅ |
 
 ## Docker Deployment
 
@@ -70,10 +77,10 @@ Docker images [are available](https://github.com/orgs/mutablelogic/packages?repo
 
 ## Running the Server
 
-`gowhisper run` runs the server. Its data folder is `$XDG_DATA_HOME/gowhisper` on Linux, and `~/Library/Application Support/gowhisper` on macOS: models are in its `models` folder, stored voices in its `voices` folder, and tasks' records in its `tasks` folder.
+`gowhisper run` runs the server. Its data folder is `$XDG_DATA_HOME/gowhisper` on Linux, and `~/Library/Application Support/gowhisper` on macOS: models are in its `models` folder, stored voices in its `voices` folder.
 
 | Flag | Description | Default |
-|------|-------------|---------|
+| ------ | ------------- | --------- |
 | `--http.addr` | Listen address, or `GOWHISPER_ADDR` | `localhost:8084` |
 | `--http.prefix` | The API's path | `/api` |
 | `--[no-]whisper` | Load whisper.cpp's models | on |
@@ -92,7 +99,7 @@ Use `gowhisper run --help` for the rest.
 The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make gowhisper-client` builds a client-only binary without cgo. `transcribe`, `translate` and `speak` pull their model first when it isn't pulled.
 
 | Command | Description |
-|---------|-------------|
+| --------- | ------------- |
 | `models` | List models (`--owned-by`, `--offset`, `--limit`) |
 | `model <id>` | Get a model |
 | `model-pull <id>` | Pull and load a model (`--keep-alive`, `--[no-]progress`) |
@@ -117,15 +124,15 @@ The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make 
 ### Project Structure
 
 - The [root package](https://pkg.go.dev/github.com/mutablelogic/go-whisper) has the interfaces of engines and tasks: an engine loads a model as an instance, whose capabilities, such as `Transcriber`, tasks run on
-- `engine` has the engines: [`whisper/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/engine/whisper) loads whisper.cpp's models, and [`parakeet/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/engine/parakeet) Parakeet's, with the same options. [`llamacpp/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/engine/llamacpp) speaks text with llama.cpp's text to speech models. `engine/internal/segmenter` has what they share: their options, and how audio is cut into windows. The types they share are in [`schema`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/schema)
+- `engine` has the engines: [`whisper/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/engine/whisper) loads whisper.cpp's models, and [`parakeet/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/engine/parakeet) Parakeet's, with the same options. [`llamacpp/`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/engine/llamacpp) speaks text with llama.cpp's text to speech models. `engine/internal/segmenter` has what they share: their options, and how audio is cut into windows. `engine/internal/encoder` encodes speech. The types they share are in [`schema`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/schema)
 - [`inference`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/inference) has the manager of the engines, which makes tasks, such as transcribe and translate, of requests: it loads each request's model with the engine which has it
 - [`test`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/test) has fakes for tests: an engine, a task context and a reader
 - [`model`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/model) caches models on disk, pulled from Hugging Face
 - [`voice`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/voice) stores voices, clips which text to speech models clone
 - [`task`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/task) runs tasks, and keeps their records in a store
 - `inference/httphandler` is the HTTP API, and `inference/cmd` and `task/cmd` the server's flags
-- `cmd/gowhisper` is the server
-- `pkg` has the old service, client and remote engines, which are being replaced
+- [`httpclient`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/httpclient) is the API's client
+- `cmd/gowhisper` is the server and the command line client
 - `sys` contains the bindings to the `whisper.cpp` library, [`sys/whisper`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/whisper), and its port of NVIDIA's Parakeet, [`sys/parakeet`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/parakeet), the bindings to llama.cpp's text to speech, [`sys/llamacpp`](https://pkg.go.dev/github.com/mutablelogic/go-whisper/sys/llamacpp), and `sys/ggml`, which loads ggml's GPU backends at runtime
 - `third_party` has submodules: docker-cudaml, which builds ggml, whisper.cpp and llama.cpp, and go-media, which builds FFmpeg
 
@@ -136,7 +143,8 @@ See [Using go-whisper from Go](doc/golang.md) for an example of the engines and 
 ```mermaid
 %%{init: {"flowchart": {"htmlLabels": false}} }%%
 flowchart LR
-    Client["`HTTP clients`"]
+    Client["`gowhisper client,
+    HTTP clients`"]
 
     subgraph Server["cmd/gowhisper"]
         direction TB
@@ -152,12 +160,18 @@ flowchart LR
         Whisper engine`"]
         Parakeet["`**engine/parakeet**
         Parakeet engine`"]
+        LlamaCpp["`**engine/llamacpp**
+        Text to speech engine`"]
+        Voices["`**voice**
+        Stored voices`"]
         SysWhisper["`**sys/whisper**
         whisper.cpp`"]
         SysParakeet["`**sys/parakeet**
         Parakeet`"]
+        SysLlamaCpp["`**sys/llamacpp**
+        llama.cpp`"]
         GoMedia["`**go-media**
-        FFmpeg decoding and segmentation`"]
+        FFmpeg decoding and encoding`"]
     end
 
     HF["`Hugging Face`"]
@@ -168,11 +182,15 @@ flowchart LR
     Inference --> Cache
     Inference --> Engine
     Inference --> Parakeet
+    Inference --> LlamaCpp
+    Inference --> Voices
     Cache --> HF
     Engine --> SysWhisper
     Engine --> GoMedia
     Parakeet --> SysParakeet
     Parakeet --> GoMedia
+    LlamaCpp --> SysLlamaCpp
+    LlamaCpp --> GoMedia
 ```
 
 ### Building
@@ -195,6 +213,10 @@ repository for more information:
 > [https://github.com/ggerganov/whisper.cpp](https://github.com/ggerganov/whisper.cpp)\
 > Copyright (c) The ggml authors
 >
+> **llama.cpp**\
+> [https://github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)\
+> Copyright (c) The ggml authors
+>
 > **go-media**\
 > [https://github.com/mutablelogic/go-media/](https://github.com/mutablelogic/go-media/)
 > Copyright (c) 2021-2026 David Thorpe, All rights reserved.
@@ -203,6 +225,6 @@ repository for more information:
 > [https://ffmpeg.org/](https://ffmpeg.org/)\
 > Copyright (c) the FFmpeg developers
 
-This software links to shared libraries of [whisper.cpp](https://github.com/ggerganov/whisper.cpp) licensed under
+This software links to shared libraries of [whisper.cpp](https://github.com/ggerganov/whisper.cpp) and [llama.cpp](https://github.com/ggml-org/llama.cpp) licensed under
 the [MIT License](https://opensource.org/licenses/MIT). This software links to static libraries of ffmpeg licensed under the
 [LGPL 2.1 License](http://www.gnu.org/licenses/old-licenses/lgpl-2.1.html).

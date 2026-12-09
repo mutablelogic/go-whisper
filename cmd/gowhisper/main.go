@@ -16,7 +16,7 @@ import (
 // LIFECYCLE
 
 func main() {
-	if err := cmd.Main(CLI{}, "gowhisper is a server for speech to text models", version.Version()); err != nil {
+	if err := cmd.Main(CLI{}, "gowhisper is a server for speech to text and text to speech models, and its client", version.Version()); err != nil {
 		str, code := formatError(err)
 		fmt.Fprintln(os.Stderr, "Error:", str)
 		os.Exit(code)
