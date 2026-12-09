@@ -220,12 +220,13 @@ func chunks(sentences []string) []string {
 
 // sentences returns the text's sentences, each ending at a full stop,
 // question or exclamation mark, with any closing quotes or brackets, or at
-// a paragraph's end, a blank line. A line break within a paragraph is a
-// space, as text is often wrapped mid-sentence, unless the sentence is
-// already maxChunk long, as in a paragraph without stops, such as a song's,
-// and runs of spaces are one. A sentence shorter than minSentence joins the next, unless it ends a
-// paragraph, so that an abbreviation, such as "Dr.", isn't spoken on its
-// own.
+// a paragraph's end, a blank line, where one without a stop gets one, so a
+// heading is heard to end. A line break within a paragraph is a space, as
+// text is often wrapped mid-sentence, unless the sentence is already
+// maxChunk long, as in a paragraph without stops, such as a song's, and
+// runs of spaces are one. A sentence shorter than minSentence joins the
+// next, unless it ends a paragraph, so that an abbreviation, such as "Dr.",
+// isn't spoken on its own.
 func sentences(text string) []string {
 	var result []string
 	var sentence strings.Builder
@@ -234,7 +235,9 @@ func sentences(text string) []string {
 		sentence.WriteRune(r)
 		length++
 	}
-	add := func(final bool) {
+	// add adds the sentence, when it's long enough, or it ends the text, or
+	// a paragraph, when it gets a stop if it has none
+	add := func(final, paragraph bool) {
 		s := strings.Join(strings.Fields(sentence.String()), " ")
 		switch {
 		case s == "":
@@ -242,6 +245,9 @@ func sentences(text string) []string {
 			sentence.Reset()
 			length = 0
 		case final || utf8.RuneCountInString(s) >= minSentence:
+			if paragraph {
+				s = stopped(s)
+			}
 			result = append(result, s)
 			sentence.Reset()
 			length = 0
@@ -259,10 +265,10 @@ func sentences(text string) []string {
 				j++
 			}
 			if j < len(runes) && runes[j] == '\n' {
-				add(true)
+				add(true, true)
 				i = j - 1
 			} else if length >= maxChunk {
-				add(false)
+				add(false, false)
 			}
 		case strings.ContainsRune(".!?…。！？", r):
 			// Closing quotes and brackets end the sentence too
@@ -272,14 +278,33 @@ func sentences(text string) []string {
 				write(runes[i])
 			}
 			if i+1 == len(runes) || unicode.IsSpace(runes[i+1]) || r > unicode.MaxASCII {
-				add(false)
+				add(false, false)
 			}
 		default:
 			write(r)
 		}
 	}
-	add(true)
+	add(true, false)
 	return result
+}
+
+// stopped returns a paragraph's last sentence, with a full stop when it
+// doesn't end with one, or another mark which ends it, before any closing
+// quotes or brackets: 。 after Chinese or Japanese, and . otherwise
+func stopped(s string) string {
+	last := []rune(strings.TrimRight(s, `"')]}”’»`))
+	if len(last) == 0 {
+		return s
+	}
+	r := last[len(last)-1]
+	switch {
+	case strings.ContainsRune(".!?…:;。！？：；", r):
+		return s
+	case unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana):
+		return s + "。"
+	default:
+		return s + "."
+	}
 }
 
 // contextSize returns the positions of a request's context: the model's
