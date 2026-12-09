@@ -51,12 +51,12 @@ func (m *Model) Voices() []string {
 
 // Speak speaks the request's text, in a voice of the model's, or a clone of
 // the request's clip, a sentence at a time, calling fn, when it isn't nil,
-// with the audio as it's made. A voice which isn't one of the model's goes to its template, when
-// it has one. It waits for the model to finish speaking another request,
-// unless the context is done first. Returns ErrBadRequest when there's no
-// text, the model hasn't the voice, or doesn't clone voices, or speaks only
-// in cloned voices and there's no clip, and ErrServiceUnavailable once the
-// model is closed.
+// with the audio as it's made. A voice which isn't one of the model's goes
+// to its template, when it has one, and without a voice or a clip, a model
+// which clones voices speaks in its own. It waits for the model to finish
+// speaking another request, unless the context is done first. Returns
+// ErrBadRequest when there's no text, the model hasn't the voice, or doesn't
+// clone voices, and ErrServiceUnavailable once the model is closed.
 func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper.AudioFn) (result schema.SpeakResult, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "llamacpp.Speak",
 		attribute.String("arg.req", types.Stringify(req)),
@@ -133,8 +133,6 @@ func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper
 		return result, httpresponse.ErrBadRequest.Withf("model %q has one voice, so takes no voice name", m.id)
 	case req.Voice != "":
 		return result, httpresponse.ErrBadRequest.Withf("model %q has no voice %q: its voices are %s", m.id, req.Voice, voiceList(info.Voices))
-	case info.SpeakerRef && len(info.Voices) == 0:
-		return result, httpresponse.ErrBadRequest.Withf("model %q speaks only in cloned voices", m.id)
 	}
 
 	// A context and sampler for the request, whose context is the model's,

@@ -59,7 +59,7 @@ Text to speech models are [ggml-org's GGUF](https://huggingface.co/ggml-org) mod
 | `Kokoro-82M-F32` | 54, such as `af_heart` | |
 | `tiny-voca-F32` | `M2`, `F2` | |
 | `Soprano-1.1-80M-*` | one | |
-| `Qwen3-TTS-12Hz-1.7B-Base-*` | none | ✅ |
+| `Qwen3-TTS-12Hz-1.7B-Base-*` | one | ✅ |
 
 [^1]: <https://huggingface.co/akashmjn/tinydiarize-whisper.cpp>
 [^2]: NVIDIA's Parakeet TDT 0.6B v3, in 25 European languages, which it detects: a request's language is only checked against them, and the result has none.
