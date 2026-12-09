@@ -22,17 +22,15 @@ curl --data-binary @samples/jfk.wav 'localhost:8081/api/voice?name=jfk&language=
 
 ## Errors
 
-An error is an error response, with its status as `code`:
+An error response includes a reason and its status as `code`:
 
 ```json
 { "object": "error", "code": 404, "reason": "Not Found: model \"three\"" }
 ```
 
-A task which fails keeps its error response in its record, which is what its request returns.
-
 ## Go client
 
-`httpclient` is a client of the API, which needs none of the engines' libraries:
+`httpclient` is a golang client for the API:
 
 ```go
 import "github.com/mutablelogic/go-whisper/httpclient"
@@ -40,8 +38,8 @@ import "github.com/mutablelogic/go-whisper/httpclient"
 client, err := httpclient.New("http://localhost:8081/api")
 model, err := client.PullModel(ctx, schema.ModelPullRequest{Model: "ggml-tiny.en"}, nil)
 result, err := client.Transcribe(ctx, file, schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: "ggml-tiny.en"}}, func(s *schema.Segment) error {
-	fmt.Println(s.Text)
-	return nil
+ fmt.Println(s.Text)
+ return nil
 })
 audio, err := client.Speak(ctx, schema.SpeakRequest{Model: "Kokoro-82M-F32", Text: "Hello, world."}, file)
 ```
@@ -50,4 +48,3 @@ audio, err := client.Speak(ctx, schema.SpeakRequest{Model: "Kokoro-82M-F32", Tex
 - Audio: `Transcribe` and `Translate` send the audio as it's read. With a segment function, segments arrive as they're made. Cancelling the context cancels the task.
 - Tasks: `ListTasks`, `GetTask`, `CancelTask`, `DeleteTask`.
 - An error is the server's `httpresponse.ErrResponse`, with its `code`.
-

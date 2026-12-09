@@ -7,11 +7,11 @@ A speech-to-text and translation server for [whisper.cpp](https://github.com/gge
 
 ## Features
 
-- **HTTP API**: pull models from Hugging Face, transcribe and translate audio as it's uploaded, or live over a WebSocket, with results as JSON or a stream of segments
-- **Text to speech**: Kokoro, tiny-voca, Soprano and Qwen3-TTS, streamed as WAV, PCM, MP3, Opus or FLAC as they speak, in their own voices or stored ones, which Qwen3-TTS clones
-- **Tasks**: each transcription or speech is a task, whose record is kept
-- **Docker**: one image picks CUDA, Vulkan or the CPU at runtime
-- **GPU Support**: CUDA, Vulkan, and Metal (macOS)
+- **Speech-to-text**: Transcribe and translate (to English) audio in real-time or from uploaded files
+- **Text-to-speech**: Kokoro, tiny-voca, Soprano and Qwen3-TTS, streamed as WAV, PCM, MP3, Opus or FLAC as they speak, in their own voices or stored ones
+- **Docker**: a Docker image which supports CUDA and Vulkan. Metal (macOS) is supported outside of Docker.
+- **HTTP API**: pull models from Hugging Face, transcribe and translate audio as it's uploaded with results as JSON or a stream of segments
+- **Integration**: Integrate capabilities directly into your applications via the HTTP client or Go Language module
 
 ## Quick Start
 
@@ -34,13 +34,21 @@ gowhisper transcribe ggml-medium-q5_0 your-audio.wav --format srt
 
 # Speak in one of Kokoro's voices, which pulls the model first
 gowhisper speak af_heart "Hello, world." -o hello.mp3
+
+# Display the OpenAPI spec served by the server
+gowhisper openapi
+
 ```
 
-See the [Command Line Client](#command-line-client), the [API Reference](doc/API.md), or the OpenAPI spec the server serves at `/api/openapi.html`.
+See the [Command Line Client](#command-line-client), the [API Reference](doc/API.md), or the OpenAPI specification the server serves at `/api/openapi.html`.
 
 ## Model Support
 
-Models are in the engines' catalogs, and are pulled from Hugging Face, [whisper.cpp's](https://huggingface.co/ggerganov/whisper.cpp) and [Parakeet's](https://huggingface.co/ggml-org/parakeet-GGUF), with `gowhisper model-pull` or `POST /api/model`.
+Models are pulled from Hugging Face, which run on three inference "engines":
+
+1. [Whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) Speech-to-text engine
+2. [Parakeet](https://huggingface.co/ggml-org/parakeet-GGUF) Speech-to-text engine
+3. [Llama.cpp's](https://huggingface.co/ggml-org/llama.cpp) Text-to-speech engine
 
 - *Transcription* is the process of converting spoken language into written text, in any language supported by the model.
 - *Translation* is the process of converting spoken language into written text in English, regardless of the original language.
@@ -51,20 +59,17 @@ Models are in the engines' catalogs, and are pulled from Hugging Face, [whisper.
 |----------|---------------|-------------|-------------|-----------|
 | GGML Whisper `*-en.bin` | ✅ |  |  | ✅ |
 | GGML Whisper `*.bin` | ✅ | ✅ |  | ✅ |
-| GGML Whisper `ggml-small.en-tdrz.bin`[^1] | ✅ |  | ✅ | ✅ |
-| GGML Parakeet `ggml-parakeet-tdt-0.6b-v3-*.bin`[^2] | ✅ |  |  | ✅ |
+| GGML Whisper `ggml-small.en-tdrz.bin` | ✅ |  | ✅ | ✅ |
+| GGML Parakeet `ggml-parakeet-tdt-0.6b-v3-*.bin` | ✅ |  |  | ✅ |
 
 Text to speech models are [ggml-org's GGUF](https://huggingface.co/ggml-org) models, each with its mmproj:
 
 | Model(s) | Voices | `clone`: stored voices |
-|----------|--------|------------------------|
+| ---------- | -------- | ------------------------ |
 | `Kokoro-82M-F32` | 54, such as `af_heart` | |
 | `tiny-voca-F32` | `M2`, `F2` | |
 | `Soprano-1.1-80M-*` | one | |
-| `Qwen3-TTS-12Hz-1.7B-Base-*` | one | ✅ |
-
-[^1]: <https://huggingface.co/akashmjn/tinydiarize-whisper.cpp>
-[^2]: NVIDIA's Parakeet TDT 0.6B v3, in 25 European languages, which it detects: a request's language is only checked against them, and the result has none.
+| `Qwen3-TTS-12Hz-1.7B-Base-*` | cloned | ✅ |
 
 ## Docker Deployment
 
@@ -72,10 +77,10 @@ Docker images [are available](https://github.com/orgs/mutablelogic/packages?repo
 
 ## Running the Server
 
-`gowhisper run` runs the server. Its data folder is `$XDG_DATA_HOME/gowhisper` on Linux, and `~/Library/Application Support/gowhisper` on macOS: models are in its `models` folder, stored voices in its `voices` folder, and tasks' records in its `tasks` folder.
+`gowhisper run` runs the server. Its data folder is `$XDG_DATA_HOME/gowhisper` on Linux, and `~/Library/Application Support/gowhisper` on macOS: models are in its `models` folder, stored voices in its `voices` folder.
 
 | Flag | Description | Default |
-|------|-------------|---------|
+| ------ | ------------- | --------- |
 | `--http.addr` | Listen address, or `GOWHISPER_ADDR` | `localhost:8084` |
 | `--http.prefix` | The API's path | `/api` |
 | `--[no-]whisper` | Load whisper.cpp's models | on |
@@ -94,7 +99,7 @@ Use `gowhisper run --help` for the rest.
 The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make gowhisper-client` builds a client-only binary without cgo. `transcribe`, `translate` and `speak` pull their model first when it isn't pulled.
 
 | Command | Description |
-|---------|-------------|
+| --------- | ------------- |
 | `models` | List models (`--owned-by`, `--offset`, `--limit`) |
 | `model <id>` | Get a model |
 | `model-pull <id>` | Pull and load a model (`--keep-alive`, `--[no-]progress`) |
