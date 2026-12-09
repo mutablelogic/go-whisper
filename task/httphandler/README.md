@@ -2,7 +2,7 @@
 
 ## Task Operations
 
-Transcriptions and translations run as tasks. A task's record has its `id`, its `kind`, such as `transcribe`, its `request`, its `state` and `progress`, when it was `queued_at`, `started_at` and `finished_at`, and its `error`, an error response, when it failed. It doesn't keep the task's output. A task is `queued`, then `running`, then `done`, `error` or `cancelled`. Finished tasks' records are deleted after a while, set by the server.
+Transcriptions, translations and speech run as tasks. A task's record has its `id`, its `kind`, such as `transcribe`, its `request`, its `state` and `progress`, when it was `queued_at`, `started_at` and `finished_at`, and its `error`, an error response, when it failed. It doesn't keep the task's output. A task is `queued`, then `running`, then `done`, `error` or `cancelled`. Finished tasks' records are deleted after a while, set by the server.
 
 ### GET /task
 
