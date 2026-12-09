@@ -55,6 +55,7 @@ const (
 )
 
 var (
+	goSources  []*logSource // Sources which log through Log
 	logMu      sync.Mutex
 	logFn      LogFn
 	logSources = []*logSource{newLogSource("ggml", func(cb, userData unsafe.Pointer) {
@@ -99,8 +100,42 @@ func RegisterLog(name string, set LogSetter) {
 	}
 }
 
+// Log sends a message from a library which logs through Go, such as
+// FFmpeg through go-media, to the SetLog function, joined into lines like
+// the others. It's dropped when there's no function.
+func Log(level LogLevel, source, text string) {
+	logMu.Lock()
+	fn := logFn
+	if fn == nil {
+		logMu.Unlock()
+		return
+	}
+	var s *logSource
+	for _, src := range goSources {
+		if src.name == source {
+			s = src
+			break
+		}
+	}
+	if s == nil {
+		s = &logSource{name: source}
+		goSources = append(goSources, s)
+	}
+	lines := s.write(level, text)
+	logMu.Unlock()
+	emit(fn, source, lines)
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
+
+func emit(fn LogFn, source string, lines []logLine) {
+	for _, line := range lines {
+		if text := strings.TrimSpace(line.text); text != "" {
+			fn(line.level, source, text)
+		}
+	}
+}
 
 func newLogSource(name string, set LogSetter) *logSource {
 	return &logSource{name: name, cName: C.CString(name), set: set}
@@ -155,12 +190,7 @@ func goGGMLLog(level C.int, text *C.char, source unsafe.Pointer) {
 	}
 	lines := s.write(LogLevel(level), C.GoString(text))
 	logMu.Unlock()
-
-	for _, line := range lines {
-		if text := strings.TrimSpace(line.text); text != "" {
-			fn(line.level, s.name, text)
-		}
-	}
+	emit(fn, s.name, lines)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
