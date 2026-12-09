@@ -1,6 +1,7 @@
 package ggml
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"unsafe"
@@ -42,6 +43,11 @@ type logLine struct {
 	text  string
 }
 
+type sourceLine struct {
+	source string
+	line   logLine
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // GLOBALS
 
@@ -70,13 +76,27 @@ var (
 // default, stderr, when fn is nil. ggml's own logger is one for the
 // process, which each library's setter also sets, so it's set last. whisper
 // and parakeet set it again as they start a GPU backend, so ggml's messages
-// from then have their source.
+// from then have their source. Text of a line not yet ended goes to the
+// last function.
 func SetLog(fn LogFn) {
 	logMu.Lock()
-	defer logMu.Unlock()
+	last := logFn
+	var pending []sourceLine
+	for _, s := range append(slices.Clone(logSources), goSources...) {
+		if line, ok := s.flush(); ok {
+			pending = append(pending, sourceLine{s.name, line})
+		}
+	}
 	logFn = fn
 	for i := len(logSources) - 1; i >= 0; i-- {
 		logSources[i].apply(fn != nil)
+	}
+	logMu.Unlock()
+
+	if last != nil {
+		for _, p := range pending {
+			emit(last, p.source, []logLine{p.line})
+		}
 	}
 }
 
@@ -147,6 +167,15 @@ func (s *logSource) apply(on bool) {
 	} else {
 		s.set(nil, nil)
 	}
+}
+
+// flush returns the text of a line not yet ended, and forgets it
+func (s *logSource) flush() (logLine, bool) {
+	defer s.line.Reset()
+	if s.line.Len() == 0 {
+		return logLine{}, false
+	}
+	return logLine{s.level, s.line.String()}, true
 }
 
 // write joins text into lines, and returns those it ended
