@@ -1,6 +1,5 @@
 #include "init.h"
 #include "model.h"
-#include "logging.h"
 #include "llama.h"
 #include "ggml-backend.h"
 
@@ -23,7 +22,6 @@ extern "C" void llama_go_load_backends(void) {
 }
 
 extern "C" void llama_go_init(void) {
-    llama_go_log_init();
     llama_go_load_backends();
     std::lock_guard<std::mutex> lock(g_init_mutex);
     if (!g_initialized) {

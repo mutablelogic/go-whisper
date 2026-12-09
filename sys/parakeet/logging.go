@@ -2,6 +2,10 @@ package parakeet
 
 import (
 	"sync"
+	"unsafe"
+
+	// Packages
+	ggml "github.com/mutablelogic/go-whisper/sys/ggml"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -45,6 +49,16 @@ var (
 	logMu sync.RWMutex // Held while logCb is changed or read
 	logCb func(level LogLevel, text string)
 )
+
+///////////////////////////////////////////////////////////////////////////////
+// LIFECYCLE
+
+// ggml.SetLog sets parakeet's logger, with the others
+func init() {
+	ggml.RegisterLog("parakeet", func(cb, userData unsafe.Pointer) {
+		C.parakeet_log_set(C.ggml_log_callback(cb), userData)
+	})
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
