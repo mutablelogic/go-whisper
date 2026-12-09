@@ -110,7 +110,7 @@ func (m *Manager) voice(ctx context.Context, speaker gowhisper.Speaker, req sche
 	if req.Voice == "" || slices.Contains(voices, req.Voice) || m.voices == nil || m.can(req.Model, schema.CapabilityClone) != nil {
 		return req, nil
 	}
-	clip, err := m.voices.Clip(ctx, req.Voice)
+	clip, err := m.voices.GetVoice(ctx, req.Voice)
 	if errors.Is(err, httpresponse.ErrNotFound) && len(voices) > 0 {
 		return req, nil
 	} else if err != nil {
