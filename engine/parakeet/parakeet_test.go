@@ -102,7 +102,7 @@ func Test_Transcribe_001(t *testing.T) {
 		assert.LessOrEqual(segment.Start, segment.End)
 		assert.Less(time.Duration(segment.End), 12*time.Second)
 	}
-	for _, language := range []string{"auto", "AUTO", "", "en", "German"} {
+	for _, language := range []string{"auto", "AUTO", "", "en", "de"} {
 		segments, err = transcribe(model, open(t, sampleEN), request(language))
 		if assert.NoError(err, language) {
 			assert.Contains(words(segments), jfk, language)
@@ -114,7 +114,7 @@ func Test_Transcribe_002(t *testing.T) {
 	// A language it doesn't support, and diarizing, are errors
 	assert := assert.New(t)
 	model := load(t)
-	for _, language := range []string{"ja", "xx"} {
+	for _, language := range []string{"ja", "German"} {
 		_, err := transcribe(model, open(t, sampleEN), request(language))
 		assert.ErrorIs(err, httpresponse.ErrBadRequest, language)
 	}

@@ -23,7 +23,7 @@ With `Accept: text/event-stream`, a pull streams `progress` events, then `done` 
 | `GET /api/translate` | Translate live audio over a WebSocket |
 
 - The audio is the body, with `model` and the other values in the query, or a `multipart/form-data` file, after the values.
-- The values are `model`, `language` (detected when it isn't given; one of the model's `languages`, as a code or name), `prompt`, `temperature`, and `diarize` (transcribe only).
+- The values are `model`, `language` (detected when it isn't given; one of the model's `languages`, as a two-letter code), `prompt`, `temperature`, and `diarize` (transcribe only).
 - `window` and `gap` (such as `10s` and `500ms`) replace the server's `--window`, and the silence which ends a window.
 - The audio is transcribed as it's uploaded, and closing the request cancels its task.
 - The result is the transcription: `task`, `language`, `duration`, `text` and `segments`, with times in seconds.

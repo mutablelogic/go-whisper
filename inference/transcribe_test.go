@@ -84,16 +84,16 @@ func Test_Transcribe_003(t *testing.T) {
 	_, err = manager.Translate(ctx, r, schema.TranslateRequest{Model: "one"}, nil)
 	assert.ErrorIs(err, httpresponse.ErrBadRequest)
 
-	// A language the model doesn't support, by code or name
+	// A language the model doesn't support
 	a.SetLanguages("one", "en", "de")
 	in := func(language string) schema.TranscribeRequest {
 		return schema.TranscribeRequest{TranslateRequest: schema.TranslateRequest{Model: "one", Language: &language}}
 	}
-	for _, language := range []string{"fr", "French"} {
+	for _, language := range []string{"fr", "German"} {
 		_, err = manager.Transcribe(ctx, r, in(language), nil)
 		assert.ErrorIs(err, httpresponse.ErrBadRequest, language)
 	}
-	for _, language := range []string{"de", "German", "en-gb", "auto"} {
+	for _, language := range []string{"de", "EN", "auto"} {
 		record, err := manager.Transcribe(ctx, strings.NewReader("one"), in(language), nil)
 		if assert.NoError(err, language) {
 			assert.Equal(schema.StateDone, wait(t, manager, record).State)

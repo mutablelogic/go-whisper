@@ -36,7 +36,7 @@ Transcribe audio, and return the transcription: its `text`, `language`, `duratio
 - `language` is the code of the one given, or else of the one detected for most of the audio. whisper.cpp detects it for each 30 seconds.
 
 - The audio is the body, with `model` and the other values in the query, or a `multipart/form-data` file, after the values.
-- The values are `model`, and optionally `language`, a code or name which is detected when it isn't given, and must be one of the model's `languages`, `prompt`, `temperature` and `diarize`.
+- The values are `model`, and optionally `language`, a two-letter code which is detected when it isn't given, and must be one of the model's `languages`, `prompt`, `temperature` and `diarize`.
 - `window` and `gap`, such as `10s` and `500ms`, replace the server's: the longest audio the model runs on at once, and the shortest silence which ends a window, so its text is returned.
 - The audio is transcribed as it's uploaded.
 - With `Accept: text/event-stream`, the response is a `task` event with the task, then a `segment` event for each segment, then `done` with the transcription, without its segments, or `error` with the error response.
