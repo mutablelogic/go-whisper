@@ -105,3 +105,19 @@ func Test_Encoder_003(t *testing.T) {
 	streaminfo := buf.Bytes()[8:12] // Its block sizes
 	assert.Equal(t, 1, bytes.Count(buf.Bytes(), streaminfo))
 }
+
+func Test_Encoder_004(t *testing.T) {
+	// MP3 has no Xing header, whose frame count would be zero, as it can't
+	// be filled in at the end, and a player such as QuickTime then plays
+	// nothing
+	var buf bytes.Buffer
+	e, err := encoder.New(struct{ io.Writer }{&buf}, schema.FormatMP3, sampleRate, 1)
+	require.NoError(t, err)
+	for _, piece := range tone(1) {
+		require.NoError(t, e.Write(piece))
+	}
+	require.NoError(t, e.Close())
+	assert.NotContains(t, buf.String(), "Xing")
+	assert.NotContains(t, buf.String(), "Info")
+	assert.Greater(t, buf.Len(), 4000)
+}
