@@ -21,3 +21,18 @@ func TestLogWrite(t *testing.T) {
 	// A new message ends the last, at its own level
 	assert.Equal([]logLine{{LogLevelWarn, "c"}, {LogLevelError, "d"}}, s.write(LogLevelError, "d\n"))
 }
+
+func TestLog(t *testing.T) {
+	assert := assert.New(t)
+	var got []string
+	SetLog(func(level LogLevel, source, text string) {
+		got = append(got, level.String()+" "+source+" "+text)
+	})
+	defer SetLog(nil)
+
+	// Joined into lines, by source
+	Log(LogLevelInfo, "ffmpeg", "[mp3] ")
+	Log(LogLevelWarn, "other", "x\n")
+	Log(LogLevelCont, "ffmpeg", "skipping\n")
+	assert.Equal([]string{"warn other x", "info ffmpeg [mp3] skipping"}, got)
+}
