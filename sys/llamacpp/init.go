@@ -22,7 +22,7 @@ func Init() error {
 	return nil
 }
 
-// Cleanup frees all resources and shuts down the backend
+// Cleanup shuts down the backend, unless models are still loaded
 // This should be called when completely done with llama.cpp
 func Cleanup() {
 	C.llama_go_cleanup()

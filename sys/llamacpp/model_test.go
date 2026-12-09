@@ -260,68 +260,19 @@ func TestModelMethodsAfterClose(t *testing.T) {
 ///////////////////////////////////////////////////////////////////////////////
 // CACHE TESTS
 
-func TestCacheCount(t *testing.T) {
-	// Clear cache first
-	llamacpp.ClearCache()
-
-	initialCount := llamacpp.CacheCount()
-	if initialCount != 0 {
-		t.Errorf("CacheCount() after ClearCache() = %d, want 0", initialCount)
-	}
-
-	// Load a model
-	modelPath := testModelPath(t)
-	params := llamacpp.DefaultModelParams()
-
-	model, err := llamacpp.LoadModel(modelPath, params)
-	if err != nil {
-		t.Fatalf("LoadModel() failed: %v", err)
-	}
-	defer model.Close()
-
-	// Cache count should be 1
-	count := llamacpp.CacheCount()
-	if count != 1 {
-		t.Errorf("CacheCount() = %d, want 1", count)
-	}
-}
-
-func TestClearCache(t *testing.T) {
-	modelPath := testModelPath(t)
-	params := llamacpp.DefaultModelParams()
-
-	// Load and close a model
-	model, err := llamacpp.LoadModel(modelPath, params)
-	if err != nil {
-		t.Fatalf("LoadModel() failed: %v", err)
-	}
-	model.Close()
-
-	// Clear cache
-	llamacpp.ClearCache()
-
-	count := llamacpp.CacheCount()
-	if count != 0 {
-		t.Errorf("CacheCount() after ClearCache() = %d, want 0", count)
-	}
-}
-
 func TestCacheReuse(t *testing.T) {
-	llamacpp.ClearCache()
-
 	modelPath := testModelPath(t)
 	params := llamacpp.DefaultModelParams()
+	before := llamacpp.CacheCount()
 
 	// Load model first time
 	model1, err := llamacpp.LoadModel(modelPath, params)
 	if err != nil {
 		t.Fatalf("LoadModel() first call failed: %v", err)
 	}
-	defer model1.Close()
-
-	// Cache count should be 1
-	if llamacpp.CacheCount() != 1 {
-		t.Errorf("CacheCount() = %d, want 1", llamacpp.CacheCount())
+	count := llamacpp.CacheCount()
+	if count < 1 {
+		t.Errorf("CacheCount() = %d, want at least 1", count)
 	}
 
 	// Load same model again - should reuse cache
@@ -329,11 +280,15 @@ func TestCacheReuse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadModel() second call failed: %v", err)
 	}
-	defer model2.Close()
+	if got := llamacpp.CacheCount(); got != count {
+		t.Errorf("CacheCount() after second load = %d, want %d", got, count)
+	}
 
-	// Cache count should still be 1 (same model reused)
-	if llamacpp.CacheCount() != 1 {
-		t.Errorf("CacheCount() after second load = %d, want 1", llamacpp.CacheCount())
+	// Closing both releases the entry, unless another test holds it
+	model1.Close()
+	model2.Close()
+	if got := llamacpp.CacheCount(); got != before {
+		t.Errorf("CacheCount() after close = %d, want %d", got, before)
 	}
 }
 
@@ -344,10 +299,7 @@ func TestCleanup(t *testing.T) {
 	// Initialize if not already
 	llamacpp.Init()
 
-	// Clear cache
-	llamacpp.ClearCache()
-
-	// Cleanup
+	// Cleanup leaves models other tests hold
 	llamacpp.Cleanup()
 }
 
@@ -355,8 +307,7 @@ func TestCleanup(t *testing.T) {
 // INTEGRATION TEST
 
 func TestModelFullWorkflow(t *testing.T) {
-	// Clear any previous state
-	llamacpp.ClearCache()
+	before := llamacpp.CacheCount()
 
 	// Initialize
 	err := llamacpp.Init()
@@ -383,9 +334,7 @@ func TestModelFullWorkflow(t *testing.T) {
 
 	// Cleanup
 	model.Close()
-	llamacpp.ClearCache()
-
-	if llamacpp.CacheCount() != 0 {
-		t.Errorf("CacheCount() after cleanup = %d, want 0", llamacpp.CacheCount())
+	if got := llamacpp.CacheCount(); got != before {
+		t.Errorf("CacheCount() after close = %d, want %d", got, before)
 	}
 }

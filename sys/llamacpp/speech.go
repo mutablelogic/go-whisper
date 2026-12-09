@@ -124,6 +124,8 @@ func SpeechSamplerParams() SamplerParams {
 // NewSpeech loads the mmproj for the model. Returns ErrNoSpeech if the
 // mmproj has no audio generation.
 func NewSpeech(model *Model, mmprojPath string, params SpeechParams) (*Speech, error) {
+	defer pin()()
+	defer runtime.KeepAlive(model)
 	if model == nil || model.handle == nil {
 		return nil, ErrInvalidModel
 	}
@@ -157,6 +159,7 @@ func (s *Speech) Close() error {
 
 // Info describes the model's audio output and voices
 func (s *Speech) Info() SpeechInfo {
+	defer runtime.KeepAlive(s)
 	if s.handle == nil {
 		return SpeechInfo{}
 	}
@@ -186,6 +189,8 @@ func (s *Speech) Info() SpeechInfo {
 
 // Voice returns a predefined voice by name (see SpeechInfo.Voices)
 func (s *Speech) Voice(name string) (*Voice, error) {
+	defer pin()()
+	defer runtime.KeepAlive(s)
 	if s.handle == nil {
 		return nil, ErrInvalidContext
 	}
@@ -210,6 +215,8 @@ func (v *Voice) Name() string {
 // of an audio file (WAV, MP3 or FLAC). Models which clone voices work best
 // with a clip of a few seconds to 30 seconds.
 func (s *Speech) SpeakerFromAudio(data []byte) (*Voice, error) {
+	defer pin()()
+	defer runtime.KeepAlive(s)
 	if s.handle == nil {
 		return nil, ErrInvalidContext
 	}
@@ -237,6 +244,8 @@ func (s *Speech) SpeakerFromFile(path string) (*Voice, error) {
 // rendered when it has one (for Kokoro and tiny-voca, phonemes; numbers are
 // spelled out), or the text. lang and voice may be empty for the defaults.
 func (s *Speech) Prompt(text, lang, voice string) (string, error) {
+	defer pin()()
+	defer runtime.KeepAlive(s)
 	if s.handle == nil {
 		return "", ErrInvalidContext
 	}
@@ -274,6 +283,7 @@ func (v *Voice) Close() error {
 // autoregressive (Kokoro, tiny-voca). Not safe for concurrent use of the same
 // context.
 func (s *Speech) Speak(ctx context.Context, lctx *Context, sampler *Sampler, text string, params SpeakParams, fn SpeakFn) (int, error) {
+	defer pin()()
 	if s.handle == nil || lctx == nil || lctx.handle == nil || sampler == nil || sampler.handle == nil {
 		return 0, ErrInvalidContext
 	}
