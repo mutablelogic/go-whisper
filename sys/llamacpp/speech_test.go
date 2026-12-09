@@ -292,7 +292,10 @@ func speechContext(t *testing.T, model *llamacpp.Model) (*llamacpp.Context, *lla
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { lctx.Close() })
-	sampler, err := llamacpp.NewSampler(model, llamacpp.SpeechSamplerParams())
+	// A fixed seed, as a random one can end Soprano's speech early
+	samplerParams := llamacpp.SpeechSamplerParams()
+	samplerParams.Seed = 42
+	sampler, err := llamacpp.NewSampler(model, samplerParams)
 	if err != nil {
 		t.Fatal(err)
 	}

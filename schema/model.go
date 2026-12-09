@@ -21,6 +21,8 @@ type Model struct {
 	Created      int64        `json:"created,omitempty"`
 	OwnedBy      string       `json:"owned_by,omitempty"`     // The engine which this model belongs to
 	Capabilities []Capability `json:"capabilities,omitempty"` // What the model can do
+	Voices       []string     `json:"voices,omitempty"`       // A speaker's own voices, the first its default
+	Languages    []string     `json:"languages,omitempty"`    // Languages a speaker speaks, as two-letter codes
 	Files        []ModelFile  `json:"files,omitempty"`
 	Path         string       `json:"path,omitempty"`     // Its folder in the cache once pulled, such as ggerganov/whisper.cpp/ggml-base
 	PulledAt     time.Time    `json:"pulled_at,omitzero"` // When it was pulled
@@ -82,6 +84,7 @@ const (
 	CapabilityTranscribe Capability = "transcribe" // Speech to text, in the language spoken
 	CapabilityTranslate  Capability = "translate"  // Speech to English text
 	CapabilityDiarize    Capability = "diarize"    // Marks where the speaker changes
+	CapabilitySpeak      Capability = "speak"      // Text to speech
 )
 
 ///////////////////////////////////////////////////////////////////////////////
