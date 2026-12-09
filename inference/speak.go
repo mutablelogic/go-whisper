@@ -19,11 +19,16 @@ import (
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
+// AudioFn is called with audio as it's spoken, and the task's context,
+// which is cancelled when the task is: a write which the function waits on
+// should end then, as cancelling the task waits for the function to return
+type AudioFn func(ctx context.Context, samples []float32, sampleRate, channels int) error
+
 // speakTask speaks a request's text
 type speakTask struct {
 	manager *Manager
 	req     schema.SpeakRequest
-	fn      gowhisper.AudioFn
+	fn      AudioFn
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -37,7 +42,7 @@ type speakTask struct {
 // Returns ErrNotFound when no engine has the model, and ErrBadRequest when
 // there's no text, the speed is negative, the format isn't one of the
 // formats, or the model doesn't speak.
-func (m *Manager) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper.AudioFn) (*schema.Task, error) {
+func (m *Manager) Speak(ctx context.Context, req schema.SpeakRequest, fn AudioFn) (*schema.Task, error) {
 	switch {
 	case strings.TrimSpace(req.Text) == "":
 		return nil, httpresponse.ErrBadRequest.With("no text to speak")
@@ -82,7 +87,7 @@ func (t *speakTask) Run(ctx gowhisper.TaskContext) (err error) {
 		var samples uint64
 		_, err = speaker.Speak(spanCtx, req, func(pcm []float32, sampleRate, channels int) error {
 			if t.fn != nil {
-				if err := t.fn(pcm, sampleRate, channels); err != nil {
+				if err := t.fn(spanCtx, pcm, sampleRate, channels); err != nil {
 					return err
 				}
 			}

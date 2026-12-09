@@ -1,7 +1,9 @@
 package httphandler
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 
@@ -70,7 +72,10 @@ func voiceListHandler(voices *voice.Manager, router *httprouter.Router, document
 		// POST, with the clip as the body, and the values in the query, or
 		// a file in a form, after the values
 		item.Post(func(w http.ResponseWriter, r *http.Request) {
-			var created *schema.Voice
+			// The clip is read, and the voice stored once the whole body is,
+			// so a body which is refused after the clip stores nothing
+			var form voiceForm
+			var clip []byte
 			files := 0
 			_, err := httprequest.Binary(r, func(_ string, values url.Values, file types.File) error {
 				if files++; files > 1 {
@@ -80,16 +85,19 @@ func voiceListHandler(voices *voice.Manager, router *httprouter.Router, document
 				for key, value := range values {
 					query[key] = value
 				}
-				var form voiceForm
 				if err := httprequest.Query(query, &form); err != nil {
 					return httpresponse.ErrBadRequest.With(err.Error())
 				}
 				var err error
-				created, err = voices.CreateVoice(r.Context(), form.Name, form.VoiceMeta, file.Body)
+				clip, err = io.ReadAll(io.LimitReader(file.Body, voice.MaxSize+1))
 				return err
 			})
 			if err == nil && files == 0 {
 				err = httpresponse.ErrBadRequest.With("no clip")
+			}
+			var created *schema.Voice
+			if err == nil {
+				created, err = voices.CreateVoice(r.Context(), form.Name, form.VoiceMeta, bytes.NewReader(clip))
 			}
 			if err != nil {
 				httpError(w, err)

@@ -220,7 +220,12 @@ func sentences(text string) []string {
 	var result []string
 	var sentence strings.Builder
 	add := func(final bool) {
-		if s := strings.TrimSpace(sentence.String()); s != "" && (final || utf8.RuneCountInString(s) >= minSentence) {
+		s := strings.TrimSpace(sentence.String())
+		switch {
+		case s == "":
+			// Blank lines aren't kept, so they aren't trimmed again
+			sentence.Reset()
+		case final || utf8.RuneCountInString(s) >= minSentence:
 			result = append(result, s)
 			sentence.Reset()
 		}

@@ -21,7 +21,7 @@ func Test_Speak_001(t *testing.T) {
 	assert := assert.New(t)
 	manager := newSpeaker(t)
 	var samples int
-	record, err := manager.Speak(context.Background(), schema.SpeakRequest{Model: test.ModelSpeaker, Text: "one two three"}, func(pcm []float32, sampleRate, channels int) error {
+	record, err := manager.Speak(context.Background(), schema.SpeakRequest{Model: test.ModelSpeaker, Text: "one two three"}, func(_ context.Context, pcm []float32, sampleRate, channels int) error {
 		assert.Equal(test.SpeakerSampleRate, sampleRate)
 		assert.Equal(1, channels)
 		samples += len(pcm)

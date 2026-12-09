@@ -277,6 +277,15 @@ func Test_Sentences_001(t *testing.T) {
 	}
 }
 
+func Test_Sentences_002(t *testing.T) {
+	// Blank lines aren't sentences, and a long run of them is quick to skip
+	assert := assert.New(t)
+	assert.Equal([]string{"Hello. World."}, llamacpp.Sentences("\n\n\nHello. World.\n\n"))
+	start := time.Now()
+	assert.Equal([]string{"Hello. World."}, llamacpp.Sentences(strings.Repeat("\n", 1<<20)+"Hello. World."))
+	assert.Less(time.Since(start), time.Second)
+}
+
 func Test_Chunks_001(t *testing.T) {
 	// The first sentence is spoken on its own, then chunks of at least
 	// twice the one before, of at most 300 characters, unless a sentence is

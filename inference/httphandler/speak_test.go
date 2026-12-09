@@ -2,12 +2,15 @@ package httphandler_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	// Packages
 	schema "github.com/mutablelogic/go-whisper/schema"
@@ -68,6 +71,52 @@ func Test_Speak_002(t *testing.T) {
 	}
 }
 
+func Test_Speak_003(t *testing.T) {
+	// An error once the audio has started aborts the response, so it's
+	// seen to be short
+	assert := assert.New(t)
+	server := newServer(t)
+	resp := post(t, server.URL+"/api/speak", `{"model":"speaker","text":"one two `+test.SpeakerFail+`","format":"pcm"}`)
+	assert.Equal(http.StatusOK, resp.StatusCode)
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	assert.Error(err)
+	assert.Len(data, 2*test.SpeakerSamples*2)
+}
+
+func Test_Speak_004(t *testing.T) {
+	// Cancelling the task ends a write to a client which doesn't read
+	assert := assert.New(t)
+	server := newServer(t)
+	resp := post(t, server.URL+"/api/speak", `{"model":"speaker","text":"`+strings.Repeat("word ", 100000)+`","format":"pcm"}`)
+	defer resp.Body.Close()
+
+	// Wait until the speech stalls, as the response isn't read
+	tasks := server.manager.Tasks()
+	var task *schema.Task
+	var progress uint64
+	for stalled := 0; stalled < 5; {
+		time.Sleep(50 * time.Millisecond)
+		list, err := tasks.List(context.Background(), schema.TaskListRequest{State: schema.StateRunning})
+		require.NoError(t, err)
+		require.Len(t, list.Body, 1, "speaking")
+		task = list.Body[0]
+		if task.Progress != nil && task.Progress.Current == progress {
+			stalled++
+		} else if task.Progress != nil {
+			stalled, progress = 0, task.Progress.Current
+		}
+	}
+	require.Less(t, progress, uint64(100000*test.SpeakerSamples), "it stalled")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	record, err := tasks.Cancel(ctx, task.Id)
+	if assert.NoError(err) {
+		assert.Equal(schema.StateCancelled, record.State)
+	}
+}
+
 func Test_Voice_001(t *testing.T) {
 	// Voices are stored, from a clip in the body or a form, listed, got,
 	// updated and deleted, and a stored voice is cloned
@@ -122,6 +171,38 @@ func Test_Voice_001(t *testing.T) {
 	resp = post(t, server.URL+"/api/speak", `{"model":"speaker","text":"hi","voice":"jfk"}`)
 	assert.Equal(http.StatusOK, resp.StatusCode, "to the model, which has its own voices")
 	resp.Body.Close()
+}
+
+func Test_Voice_002(t *testing.T) {
+	// A form with a second clip is refused, and stores neither, so it can
+	// be sent again with one
+	assert := assert.New(t)
+	server := newServer(t)
+	url := server.URL + "/api/voice"
+	jfk, err := os.ReadFile("../../samples/jfk.wav")
+	require.NoError(t, err)
+	form := func(clips int) (string, *bytes.Buffer) {
+		var buf bytes.Buffer
+		w := multipart.NewWriter(&buf)
+		require.NoError(t, w.WriteField("name", "jfk"))
+		for range clips {
+			part, err := w.CreateFormFile("clip", "jfk.wav")
+			require.NoError(t, err)
+			_, err = part.Write(jfk)
+			require.NoError(t, err)
+		}
+		require.NoError(t, w.Close())
+		return w.FormDataContentType(), &buf
+	}
+
+	contentType, data := form(2)
+	status, _ := do(t, http.MethodPost, url, contentType, data)
+	assert.Equal(http.StatusBadRequest, status)
+	status, _ = do(t, http.MethodGet, url+"/jfk", "", nil)
+	assert.Equal(http.StatusNotFound, status)
+	contentType, data = form(1)
+	status, body := do(t, http.MethodPost, url, contentType, data)
+	assert.Equal(http.StatusCreated, status, string(body))
 }
 
 // post posts JSON, and returns the response, whose body the caller closes

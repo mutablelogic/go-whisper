@@ -1,10 +1,12 @@
 package httphandler
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"math"
 	"net/http"
+	"time"
 
 	// Packages
 	httprequest "github.com/mutablelogic/go-server/pkg/httprequest"
@@ -56,13 +58,15 @@ func speakHandler(manager *inference.Manager, router *httprouter.Router, documen
 			noDeadlines(w)
 
 			// Speak, until the task finishes. When the audio has started,
-			// an error ends the response, short of the audio.
+			// an error aborts the response, so the client sees it's short.
 			audio := &audioWriter{w: w, rc: http.NewResponseController(w), format: req.Format}
 			task, err := manager.Speak(r.Context(), req, audio.write)
 			if err == nil {
 				err = finish(r.Context(), manager, task)
 			}
 			switch {
+			case audio.started && err != nil:
+				panic(http.ErrAbortHandler)
 			case audio.started:
 			case err != nil:
 				httpError(w, err, req.Model)
@@ -81,8 +85,14 @@ func speakHandler(manager *inference.Manager, router *httprouter.Router, documen
 	})
 }
 
-// write writes the samples, starting the response with the first of them
-func (a *audioWriter) write(samples []float32, sampleRate, channels int) error {
+// write writes the samples, starting the response with the first of them.
+// When the task's context is cancelled, the write deadline expires, so a
+// write to a client which doesn't read returns.
+func (a *audioWriter) write(ctx context.Context, samples []float32, sampleRate, channels int) error {
+	stop := context.AfterFunc(ctx, func() {
+		_ = a.rc.SetWriteDeadline(time.Now())
+	})
+	defer stop()
 	if !a.started {
 		a.started = true
 		if a.format == schema.FormatPCM {

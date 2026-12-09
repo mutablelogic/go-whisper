@@ -74,6 +74,7 @@ const (
 	SpeakerSampleRate = 24000
 	SpeakerSamples    = 100
 	SpeakerSample     = 0.5
+	SpeakerFail       = "fail" // A word which fails, once the words before it are spoken
 )
 
 // LoadTime is how long a model takes to load
@@ -227,13 +228,15 @@ func (s *speaker) Voices() []string {
 }
 
 // Speak calls fn with SpeakerSamples samples of SpeakerSample for each word
-// of the text
+// of the text, until the word SpeakerFail
 func (s *speaker) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper.AudioFn) (schema.SpeakResult, error) {
 	s.engine.request(req)
 	result := schema.SpeakResult{SampleRate: SpeakerSampleRate, Channels: 1}
-	for range strings.Fields(req.Text) {
+	for _, word := range strings.Fields(req.Text) {
 		if err := ctx.Err(); err != nil {
 			return result, err
+		} else if word == SpeakerFail {
+			return result, errors.New("can't speak")
 		}
 		samples := make([]float32, SpeakerSamples)
 		for i := range samples {
