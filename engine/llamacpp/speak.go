@@ -28,10 +28,16 @@ const maxContext = 4096
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
-// Voices returns the model's own voices, the first its default, and whether
-// it clones a voice from a clip
-func (m *Model) Voices() ([]string, bool) {
-	return slices.Clone(m.voices), m.clones
+// Voices returns the model's own voices, the first its default, or none
+// when it has only one. They're known from when it loads, so it answers
+// while the model speaks.
+func (m *Model) Voices() []string {
+	return slices.Clone(m.voices)
+}
+
+// Clones reports whether the model clones a voice from a clip
+func (m *Model) Clones() bool {
+	return m.clones
 }
 
 // Speak speaks the request's text, in a voice of the model's, or a clone of
