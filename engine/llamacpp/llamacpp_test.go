@@ -92,8 +92,8 @@ func Test_Catalog_001(t *testing.T) {
 }
 
 func Test_Catalog_002(t *testing.T) {
-	// The catalog's voices, the first the default, and whether a model
-	// clones, are the model's own, once it's loaded. Kokoro's only when
+	// The catalog's voices, the first the default, are the model's own,
+	// once it's loaded. Kokoro's only when
 	// it's downloaded already, as it's large.
 	e, err := llamacpp.New(t.TempDir())
 	require.NoError(t, err)
