@@ -36,3 +36,17 @@ func TestLog(t *testing.T) {
 	Log(LogLevelCont, "ffmpeg", "skipping\n")
 	assert.Equal([]string{"warn other x", "info ffmpeg [mp3] skipping"}, got)
 }
+
+func TestSetLogFlush(t *testing.T) {
+	// A line not yet ended goes to the last function, not the next
+	assert := assert.New(t)
+	var a, b []string
+	SetLog(func(_ LogLevel, source, text string) { a = append(a, source+" "+text) })
+	Log(LogLevelInfo, "ffmpeg", "partial")
+	SetLog(nil)
+	SetLog(func(_ LogLevel, source, text string) { b = append(b, source+" "+text) })
+	defer SetLog(nil)
+	Log(LogLevelInfo, "ffmpeg", "next\n")
+	assert.Equal([]string{"ffmpeg partial"}, a)
+	assert.Equal([]string{"ffmpeg next"}, b)
+}
