@@ -124,6 +124,8 @@ func (m *Manager) PullModel(ctx context.Context, model *schema.Model, fn Progres
 	progress := newProgress(fn, total)
 	manifest := *model
 	manifest.Capabilities = slices.Clone(model.Capabilities)
+	manifest.Voices = slices.Clone(model.Voices)
+	manifest.Languages = slices.Clone(model.Languages)
 	manifest.Path = path.Join(sources[0].owner, sources[0].repo, model.Id)
 	manifest.Files = make([]schema.ModelFile, 0, len(sources))
 	for _, src := range sources {

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,7 @@ type testModel struct {
 var (
 	tinyVoca = testModel{"tiny-voca-F32", "ggml-org/tiny-voca-GGUF", "tiny-voca-F32.gguf", "mmproj-tiny-voca-F32.gguf"}
 	soprano  = testModel{"Soprano-1.1-80M-Q8_0", "ggml-org/Soprano-1.1-80M-GGUF", "Soprano-1.1-80M-Q8_0.gguf", "mmproj-Soprano-1.1-80M-F16.gguf"}
+	kokoro   = testModel{"Kokoro-82M-F32", "ggml-org/Kokoro-82M-GGUF", "Kokoro-82M-F32.gguf", "mmproj-Kokoro-82M-F16.gguf"}
 )
 
 func Test_Engine_001(t *testing.T) {
@@ -78,6 +80,7 @@ func Test_Catalog_001(t *testing.T) {
 		ids[model.Id] = true
 		assert.Equal(schema.EngineLlamaCpp, model.OwnedBy)
 		assert.Equal([]schema.Capability{schema.CapabilitySpeak}, model.Capabilities)
+		assert.NotEmpty(model.Languages, model.Id)
 		if assert.Len(model.Files, 2, model.Id) {
 			assert.True(strings.HasSuffix(model.Files[0].URL, "/"+model.Id+".gguf"), model.Files[0].URL)
 			assert.Equal(filepath.Dir(model.Files[0].URL), filepath.Dir(model.Files[1].URL))
@@ -87,6 +90,33 @@ func Test_Catalog_001(t *testing.T) {
 	assert.True(ids[tinyVoca.id])
 	assert.True(ids[soprano.id])
 	assert.True(ids["Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M"])
+}
+
+func Test_Catalog_002(t *testing.T) {
+	// The catalog's voices, the first the default, and whether a model
+	// clones, are the model's own, once it's loaded. Kokoro's only when
+	// it's downloaded already, as it's large.
+	e, err := llamacpp.New(t.TempDir())
+	require.NoError(t, err)
+	models, err := e.Catalog(context.Background())
+	require.NoError(t, err)
+	for _, m := range []testModel{tinyVoca, soprano, kokoro} {
+		t.Run(m.id, func(t *testing.T) {
+			if m == kokoro {
+				if _, err := os.Stat(filepath.Join(modelsDir, m.mmproj)); err != nil {
+					t.Skip("Kokoro isn't downloaded")
+				}
+			}
+			i := slices.IndexFunc(models, func(model schema.Model) bool { return model.Id == m.id })
+			require.GreaterOrEqual(t, i, 0)
+			speaker := load(t, m)
+			assert.ElementsMatch(t, models[i].Voices, speaker.Voices())
+			assert.Equal(t, models[i].Clones, speaker.Clones())
+			if len(models[i].Voices) > 0 {
+				assert.Equal(t, models[i].Voices[0], speaker.Voices()[0], "default")
+			}
+		})
+	}
 }
 
 func Test_Speak_001(t *testing.T) {
