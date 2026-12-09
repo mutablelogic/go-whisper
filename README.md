@@ -89,7 +89,7 @@ Use `gowhisper run --help` for the rest.
 
 ## Command Line Client
 
-The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make gowhisper-client` builds a client-only binary without cgo.
+The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make gowhisper-client` builds a client-only binary without cgo. `transcribe`, `translate` and `speak` pull their model first when it isn't pulled.
 
 | Command | Description |
 |---------|-------------|
@@ -99,7 +99,7 @@ The same `gowhisper` calls a server at `--http.addr` or `GOWHISPER_ADDR`. `make 
 | `model-delete <id>` | Delete a model |
 | `transcribe <model> <file>` | Transcribe audio, a segment a line; `-` reads standard input (`--language`, `--prompt`, `--temperature`, `--diarize`) |
 | `translate <model> <file>` | Translate audio into English |
-| `speak <model> <text>` | Speak text to `--out`, or standard output when it isn't a terminal; `-` reads standard input (`--voice`, `--language`, `--speed`, `--seed`, `--format wav\|pcm`) |
+| `speak <model-or-voice> <text>` | Speak text to `--out`, or standard output when it isn't a terminal; `-` reads standard input. A model speaks in its default voice; a voice in the first of its models which is pulled, or `--model` (`--language`, `--speed`, `--seed`, `--format wav\|pcm`) |
 | `voices` | List voices, the models' own and stored ones, with their models (`--model`, `--language`, `--offset`, `--limit`) |
 | `voice <name>` | Get a stored voice |
 | `voice-create <name> <file>` | Store a voice from a 3 to 30 second clip (`--transcript`, `--language`, `--description`) |

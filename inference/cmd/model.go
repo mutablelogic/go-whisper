@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -89,17 +90,8 @@ func (cmd *ModelGetCmd) Run(ctx server.Cmd) error {
 func (cmd *ModelPullCmd) Run(ctx server.Cmd) error {
 	width, debug := ctx.IsTerm(), ctx.IsDebug()
 	var progress httpclient.ProgressFn
-	if cmd.Progress && width > 0 {
-		widget := tui.Progress(tui.SetWidth(width))
-		progress = func(p schema.Progress) error {
-			percent := 0.0
-			if p.Total > 0 {
-				percent = 100 * float64(p.Current) / float64(p.Total)
-			}
-			fmt.Fprint(stdout, "\r")
-			_, err := widget.Write(stdout, cmd.Id, percent)
-			return err
-		}
+	if cmd.Progress {
+		progress = progressFn(stdout, cmd.Id, width)
 	}
 	return WithClient(ctx, "inference.ModelPullCmd", func(ctx context.Context, client *httpclient.Client) error {
 		model, err := client.PullModel(ctx, schema.ModelPullRequest{Model: cmd.Id, KeepAlive: cmd.KeepAlive}, progress)
@@ -198,4 +190,45 @@ func size(bytes uint64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %ciB", value, "KMGTP"[exp])
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE FUNCTIONS
+
+// progressFn returns a function which shows a pull's progress on one line,
+// redrawn as it changes, or nil when the output isn't a terminal
+func progressFn(w io.Writer, id string, width int) httpclient.ProgressFn {
+	if width <= 0 {
+		return nil
+	}
+	widget := tui.Progress(tui.SetWidth(width))
+	return func(p schema.Progress) error {
+		percent := 0.0
+		if p.Total > 0 {
+			percent = 100 * float64(p.Current) / float64(p.Total)
+		}
+		fmt.Fprint(w, "\r")
+		_, err := widget.Write(w, id, percent)
+		return err
+	}
+}
+
+// pull pulls the model when it isn't pulled, before it's used, reporting it
+// to stderr, with its progress when that's a terminal
+func pull(ctx context.Context, client *httpclient.Client, id string, width int) error {
+	model, err := client.GetModel(ctx, id)
+	if err != nil {
+		return err
+	} else if model.Path != "" {
+		return nil
+	}
+	progress := progressFn(stderr, id, width)
+	if progress == nil {
+		fmt.Fprintln(stderr, "Pulling model", id)
+	}
+	_, err = client.PullModel(ctx, schema.ModelPullRequest{Model: id}, progress)
+	if progress != nil {
+		fmt.Fprintln(stderr)
+	}
+	return err
 }

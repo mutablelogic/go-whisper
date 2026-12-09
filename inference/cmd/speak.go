@@ -2,9 +2,12 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,9 +32,9 @@ type SpeakCommands struct {
 }
 
 type SpeakCmd struct {
-	Model    string   `arg:"" name:"model" help:"Model id, such as Kokoro-82M-F32."`
+	Name     string   `arg:"" name:"model-or-voice" help:"Model id, such as Kokoro-82M-F32, or a voice, such as af_heart, which a model speaks in."`
 	Text     []string `arg:"" name:"text" help:"Text to speak, or - for standard input."`
-	Voice    string   `name:"voice" help:"Voice of the model's, or a stored voice, which it clones."`
+	Model    string   `name:"model" help:"Model which speaks in the voice, rather than the first of its models which is pulled."`
 	Language string   `name:"language" help:"Language of the text (two-letter code)."`
 	Speed    float32  `name:"speed" help:"Speed of the speech, where 1 is the model's pace."`
 	Seed     *uint32  `name:"seed" help:"Seed of the sampling, or a random one."`
@@ -94,11 +97,73 @@ func (cmd *SpeakCmd) Run(ctx server.Cmd) error {
 	} else if ctx.IsTerm() > 0 {
 		return httpresponse.ErrBadRequest.With("the output is a terminal: write the audio to a file with --out")
 	}
-	req := schema.SpeakRequest{Model: cmd.Model, Text: text, Voice: cmd.Voice, Language: cmd.Language, Speed: cmd.Speed, Seed: cmd.Seed, Format: cmd.Format}
+	width := ctx.IsTerm()
+	req := schema.SpeakRequest{Text: text, Language: cmd.Language, Speed: cmd.Speed, Seed: cmd.Seed, Format: cmd.Format}
 	return WithClient(ctx, "inference.SpeakCmd", func(ctx context.Context, client *httpclient.Client) error {
-		_, err := client.Speak(ctx, req, w)
+		var err error
+		if req.Model, req.Voice, err = cmd.resolve(ctx, client); err != nil {
+			return err
+		} else if err := pull(ctx, client, req.Model, width); err != nil {
+			return err
+		}
+		_, err = client.Speak(ctx, req, w)
 		return err
 	})
+}
+
+// resolve returns the model and voice to speak in: the name is a model, in
+// its default voice, or else a voice, in the model given, or else the first
+// of its models which is pulled, or else its first
+func (cmd *SpeakCmd) resolve(ctx context.Context, client *httpclient.Client) (string, string, error) {
+	if cmd.Model == "" {
+		if _, err := client.GetModel(ctx, cmd.Name); err == nil {
+			return cmd.Name, "", nil
+		} else if response, ok := errors.AsType[httpresponse.ErrResponse](err); !ok || response.Code != http.StatusNotFound {
+			return "", "", err
+		}
+	}
+
+	// The models which speak in the voice: a model's own first
+	voices, err := client.ListVoices(ctx, schema.VoiceListRequest{Model: cmd.Model})
+	if err != nil {
+		return "", "", err
+	}
+	var models []string
+	name := cmd.Name
+	for _, v := range voices.Body {
+		if strings.EqualFold(v.Name, cmd.Name) {
+			if len(models) == 0 {
+				name = v.Name // As it's listed, as a model's own voices don't ignore case
+			}
+			for _, model := range v.Models {
+				if !slices.Contains(models, model) {
+					models = append(models, model)
+				}
+			}
+		}
+	}
+	switch {
+	case len(models) == 0 && cmd.Model != "":
+		return "", "", httpresponse.ErrNotFound.Withf("model %q doesn't speak in voice %q", cmd.Model, cmd.Name)
+	case len(models) == 0:
+		return "", "", httpresponse.ErrNotFound.Withf("no model or voice %q", cmd.Name)
+	case len(models) == 1:
+		return models[0], name, nil
+	}
+
+	// The first which is pulled, or else the first
+	list, err := client.ListModels(ctx, schema.ModelListRequest{})
+	if err != nil {
+		return "", "", err
+	}
+	for _, model := range models {
+		for _, m := range list.Body {
+			if m.Id == model && m.Path != "" {
+				return model, name, nil
+			}
+		}
+	}
+	return models[0], name, nil
 }
 
 // Run lists the voices as a table, with a summary

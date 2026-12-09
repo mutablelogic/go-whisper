@@ -151,8 +151,9 @@ type command struct {
 	ctx      context.Context
 	logger   *slog.Logger
 	dataDir  func() (string, error)
-	endpoint string // The client's endpoint
-	term     int    // The terminal's width, or zero when it isn't one
+	endpoint string       // The client's endpoint
+	speaker  *test.Engine // The engine whose model speaks
+	term     int          // The terminal's width, or zero when it isn't one
 	debug    bool
 }
 

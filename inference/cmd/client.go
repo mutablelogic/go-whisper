@@ -25,8 +25,12 @@ type ClientCommands struct {
 ///////////////////////////////////////////////////////////////////////////////
 // GLOBALS
 
-// stdout is where the commands write, which the tests replace
-var stdout io.Writer = os.Stdout
+// stdout is where the commands write, and stderr where they report what
+// they do besides, such as pulling a model, which the tests replace
+var (
+	stdout io.Writer = os.Stdout
+	stderr io.Writer = os.Stderr
+)
 
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
