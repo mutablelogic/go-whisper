@@ -17,6 +17,8 @@ Some details, like how models are loaded, cached and unloaded are handled by the
 
 ## Example
 
+[examples](../examples/README.md) has programs which transcribe, speak, and clone voices, with or without a server.
+
 This transcribes `samples/jfk.wav` with the tiny English model, `ggml-tiny.en`. Its file, `ggml-tiny.en.bin`, must be in `build/models`: the URL of each model is in the engine's catalog (`e.Catalog(ctx)`).
 
 ```go
