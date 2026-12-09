@@ -55,7 +55,9 @@ curl -F model=ggml-tiny.en -F audio=@samples/jfk.wav localhost:8081/api/translat
 
 - The body of a speech is `model`, `text`, and optionally `voice`, `language`, `speed` (1 is the model's pace), `seed` and `format`.
 - The `voice` is one of the model's own, which are in its record, the first its default, or else a stored voice, when the model can `clone`.
-- The `format` is `wav` (the default), or `pcm`: signed 16-bit little-endian samples, with the `rate` and `channels` in the content type.
+- The `format` is `wav` (the default), `pcm`, `mp3`, `opus` or `flac`.
+- `pcm` is signed 16-bit little-endian samples, with the `rate` and `channels` in the content type.
+- `opus` is in Ogg (`audio/ogg;codecs=opus`). MP3, Opus and FLAC are encoded by the server.
 - The text is spoken a sentence, then longer chunks, at a time, so the audio starts after the first sentence. Closing the request cancels its task.
 - An error before the audio starts is an error response. One after it ends the audio early.
 - A voice's clip is a WAV, MP3 or FLAC file, the body with the values in the query, or a `multipart/form-data` file, after the values. The values are `name`, and optionally `transcript`, which helps a model clone it, `language` and `description`.

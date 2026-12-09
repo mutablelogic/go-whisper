@@ -2,9 +2,6 @@ package httphandler
 
 import (
 	"context"
-	"encoding/binary"
-	"fmt"
-	"math"
 	"net/http"
 	"time"
 
@@ -23,23 +20,15 @@ import (
 // TYPES
 
 // audioWriter writes audio to a response as it's made, in a format. The
-// response starts with the first samples, which have the sample rate and
-// channels, so an error before then is an error response.
+// response starts with the audio, whose sample rate and channels are known
+// then, so an error before then is an error response.
 type audioWriter struct {
 	w       http.ResponseWriter
 	rc      *http.ResponseController
+	ctx     context.Context // The task's
 	format  string
 	started bool
-	buf     []byte
 }
-
-///////////////////////////////////////////////////////////////////////////////
-// GLOBALS
-
-const (
-	contentTypeWAV = "audio/wav"
-	contentTypePCM = "audio/pcm"
-)
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
@@ -60,7 +49,7 @@ func speakHandler(manager *inference.Manager, router *httprouter.Router, documen
 			// Speak, until the task finishes. When the audio has started,
 			// an error aborts the response, so the client sees it's short.
 			audio := &audioWriter{w: w, rc: http.NewResponseController(w), format: req.Format}
-			task, err := manager.Speak(r.Context(), req, audio.write)
+			task, err := manager.Speak(r.Context(), req, audio)
 			if err == nil {
 				err = finish(r.Context(), manager, task)
 			}
@@ -77,44 +66,38 @@ func speakHandler(manager *inference.Manager, router *httprouter.Router, documen
 			op.Summary("Speak")
 			op.Description(documentation.Section(3, "POST /speak").Body)
 			op.RequestBody(jsonschema.MustFor[schema.SpeakRequest]())
-			op.Response(http.StatusOK, contentTypeWAV, "WAV audio, as it's spoken")
-			op.Response(http.StatusOK, contentTypePCM, "Signed 16-bit little-endian samples, as they're spoken")
+			op.Response(http.StatusOK, schema.ContentType(schema.FormatWAV, 0, 0), "WAV audio, as it's spoken")
+			op.Response(http.StatusOK, "audio/pcm", "Signed 16-bit little-endian samples, as they're spoken")
+			op.Response(http.StatusOK, schema.ContentType(schema.FormatMP3, 0, 0), "MP3 audio, as it's spoken")
+			op.Response(http.StatusOK, "audio/ogg", "Opus audio in Ogg, as it's spoken")
+			op.Response(http.StatusOK, schema.ContentType(schema.FormatFLAC, 0, 0), "FLAC audio, as it's spoken")
 			op.ErrorResponse(http.StatusBadRequest, "Invalid request, or the model can't speak")
 			op.ErrorResponse(http.StatusNotFound, "No engine has the model, or there's no stored voice")
 		})
 	})
 }
 
-// write writes the samples, starting the response with the first of them.
-// When the task's context is cancelled, the write deadline expires, so a
-// write to a client which doesn't read returns.
-func (a *audioWriter) write(ctx context.Context, samples []float32, sampleRate, channels int) error {
-	stop := context.AfterFunc(ctx, func() {
-		_ = a.rc.SetWriteDeadline(time.Now())
-	})
-	defer stop()
-	if !a.started {
-		a.started = true
-		if a.format == schema.FormatPCM {
-			a.w.Header().Set(types.ContentTypeHeader, fmt.Sprintf("%s;rate=%d;channels=%d", contentTypePCM, sampleRate, channels))
-		} else {
-			a.w.Header().Set(types.ContentTypeHeader, contentTypeWAV)
-		}
-		a.w.WriteHeader(http.StatusOK)
-		if a.format != schema.FormatPCM {
-			if _, err := a.w.Write(wavHeader(uint32(sampleRate), uint16(channels))); err != nil {
-				return err
-			}
-		}
-	}
+// Start starts the response, with the audio's content type, and keeps the
+// task's context
+func (a *audioWriter) Start(ctx context.Context, sampleRate, channels int) error {
+	a.ctx, a.started = ctx, true
+	a.w.Header().Set(types.ContentTypeHeader, schema.ContentType(a.format, sampleRate, channels))
+	a.w.WriteHeader(http.StatusOK)
+	return nil
+}
 
-	// The samples, as signed 16-bit little-endian
-	a.buf = a.buf[:0]
-	for _, sample := range samples {
-		a.buf = binary.LittleEndian.AppendUint16(a.buf, uint16(int16(math.Round(float64(max(-1, min(1, sample)))*math.MaxInt16))))
+// Write writes the audio. When the task's context is cancelled, the write
+// deadline expires, so a write to a client which doesn't read returns.
+func (a *audioWriter) Write(data []byte) (int, error) {
+	if a.ctx != nil {
+		stop := context.AfterFunc(a.ctx, func() {
+			_ = a.rc.SetWriteDeadline(time.Now())
+		})
+		defer stop()
 	}
-	if _, err := a.w.Write(a.buf); err != nil {
-		return err
+	n, err := a.w.Write(data)
+	if err != nil {
+		return n, err
 	}
-	return a.rc.Flush()
+	return n, a.rc.Flush()
 }

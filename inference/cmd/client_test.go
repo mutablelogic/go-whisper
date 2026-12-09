@@ -145,6 +145,11 @@ func Test_Client_004(t *testing.T) {
 	assert.Equal(test.SpeakerSamples*2, out.Len(), "to standard output")
 	assert.Equal("Pulling model speaker\n", report.String(), "once")
 	out.Reset()
+	for name, format := range map[string]string{"speech.MP3": schema.FormatMP3, "speech.ogg": schema.FormatOpus, "speech.flac": schema.FormatFLAC, "speech": schema.FormatWAV} {
+		require.NoError(t, (&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"one"}, Out: filepath.Join(t.TempDir(), name)}).Run(ctx), "the format from the file's extension")
+		reqs := ctx.speaker.Requests()
+		assert.Equal(format, reqs[len(reqs)-1].(schema.SpeakRequest).Format, name)
+	}
 	text := filepath.Join(t.TempDir(), "text.txt")
 	require.NoError(t, os.WriteFile(text, []byte("one two\nthree\n"), 0o644))
 	require.NoError(t, (&cmd.SpeakCmd{Name: test.ModelSpeaker, Text: []string{"@" + text}, Format: "pcm", Out: "-"}).Run(ctx), "a file's text, to standard output")

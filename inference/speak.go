@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 
@@ -19,43 +20,47 @@ import (
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// AudioFn is called with audio as it's spoken, and the task's context,
-// which is cancelled when the task is: a write which the function waits on
-// should end then, as cancelling the task waits for the function to return
-type AudioFn func(ctx context.Context, samples []float32, sampleRate, channels int) error
+// AudioWriter is written the audio as it's spoken, in the request's format.
+// Start is called before the first write, with the task's context, which is
+// cancelled when the task is: a write which waits should end then, as
+// cancelling the task waits for it to return.
+type AudioWriter interface {
+	io.Writer
+	Start(ctx context.Context, sampleRate, channels int) error
+}
 
 // speakTask speaks a request's text
 type speakTask struct {
 	manager *Manager
 	req     schema.SpeakRequest
-	fn      AudioFn
+	w       AudioWriter
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
 // Speak adds a task to the task manager which speaks the request's text
-// with its model, calling fn, when it isn't nil, with the audio as it's
-// made, and returns the task. Its progress is the samples made, in each
+// with its model, writing the audio to w, when it isn't nil, as it's made,
+// and returns the task. Its progress is the samples made, in each
 // channel. The request's voice is one of the model's own, or else a stored
 // voice, when the model clones voices, or else it goes to the model.
 // Returns ErrNotFound when no engine has the model, and ErrBadRequest when
 // there's no text, the speed is negative, the format isn't one of the
 // formats, or the model doesn't speak.
-func (m *Manager) Speak(ctx context.Context, req schema.SpeakRequest, fn AudioFn) (*schema.Task, error) {
+func (m *Manager) Speak(ctx context.Context, req schema.SpeakRequest, w AudioWriter) (*schema.Task, error) {
 	switch {
 	case strings.TrimSpace(req.Text) == "":
 		return nil, httpresponse.ErrBadRequest.With("no text to speak")
 	case req.Speed < 0:
 		return nil, httpresponse.ErrBadRequest.Withf("speed %v is negative", req.Speed)
-	case req.Format != "" && req.Format != schema.FormatWAV && req.Format != schema.FormatPCM:
-		return nil, httpresponse.ErrBadRequest.Withf("format %q isn't %s or %s", req.Format, schema.FormatWAV, schema.FormatPCM)
+	case req.Format != "" && !slices.Contains(schema.Formats, req.Format):
+		return nil, httpresponse.ErrBadRequest.Withf("format %q isn't one of %s", req.Format, strings.Join(schema.Formats, ", "))
 	}
 	if err := m.can(req.Model, req.Language, schema.CapabilitySpeak); err != nil {
 		return nil, err
 	}
 	req.Clip, req.Audio = nil, nil
-	return m.tasks.Add(ctx, &speakTask{manager: m, req: req, fn: fn})
+	return m.tasks.Add(ctx, &speakTask{manager: m, req: req, w: w})
 }
 
 // MarshalJSON returns the task's request
@@ -68,8 +73,8 @@ func (t *speakTask) Kind() string {
 	return string(schema.CapabilitySpeak)
 }
 
-// Run speaks the text, until it's done, fn returns an error, or the context
-// is cancelled
+// Run speaks the text, until it's done, the writer returns an error, or the
+// context is cancelled
 func (t *speakTask) Run(ctx gowhisper.TaskContext) (err error) {
 	spanCtx, endSpan := otel.StartSpan(t.manager.tracer, ctx, "inference.Speak",
 		attribute.String("arg.req", types.Stringify(t.req)),
@@ -84,15 +89,19 @@ func (t *speakTask) Run(ctx gowhisper.TaskContext) (err error) {
 		if err != nil {
 			return err
 		}
-		var samples uint64
-		_, err = speaker.Speak(spanCtx, req, func(pcm []float32, sampleRate, channels int) error {
-			if t.fn != nil {
-				if err := t.fn(spanCtx, pcm, sampleRate, channels); err != nil {
+		var w io.Writer = io.Discard
+		if t.w != nil {
+			w = t.w
+		}
+		var started bool
+		_, err = speaker.Speak(spanCtx, w, req, func(result schema.SpeakResult) error {
+			if !started && t.w != nil {
+				if err := t.w.Start(spanCtx, result.SampleRate, result.Channels); err != nil {
 					return err
 				}
 			}
-			samples += uint64(len(pcm) / max(channels, 1))
-			ctx.Progress(samples, 0)
+			started = true
+			ctx.Progress(result.Samples, 0)
 			return nil
 		})
 		return err

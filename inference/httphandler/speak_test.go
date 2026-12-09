@@ -20,7 +20,7 @@ import (
 )
 
 func Test_Speak_001(t *testing.T) {
-	// Speech is streamed as WAV, by default, or PCM
+	// Speech is streamed as WAV, by default, PCM, or encoded
 	assert := assert.New(t)
 	server := newServer(t)
 	url := server.URL + "/api/speak"
@@ -50,6 +50,18 @@ func Test_Speak_001(t *testing.T) {
 	if reqs := server.speaker.Requests(); assert.Len(reqs, 2) {
 		assert.Equal("one two", reqs[1].(schema.SpeakRequest).Text)
 	}
+
+	// The other formats have their content types
+	for format, contentType := range map[string]string{
+		schema.FormatMP3:  "audio/mpeg",
+		schema.FormatOpus: "audio/ogg;codecs=opus",
+		schema.FormatFLAC: "audio/flac",
+	} {
+		resp = post(t, url, `{"model":"speaker","text":"one","format":"`+format+`"}`)
+		assert.Equal(http.StatusOK, resp.StatusCode)
+		assert.Equal(contentType, resp.Header.Get("Content-Type"))
+		resp.Body.Close()
+	}
 }
 
 func Test_Speak_002(t *testing.T) {
@@ -60,7 +72,7 @@ func Test_Speak_002(t *testing.T) {
 	for body, status := range map[string]int{
 		`{`:                   http.StatusBadRequest,
 		`{"model":"speaker"}`: http.StatusBadRequest,
-		`{"model":"speaker","text":"hi","format":"mp3"}`: http.StatusBadRequest,
+		`{"model":"speaker","text":"hi","format":"ogg"}`: http.StatusBadRequest,
 		`{"model":"one","text":"hi"}`:                    http.StatusBadRequest,
 		`{"model":"missing","text":"hi"}`:                http.StatusNotFound,
 	} {

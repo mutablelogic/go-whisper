@@ -73,7 +73,10 @@ Speak text, and stream the audio as it's made.
 - The body has the `model`, the `text`, and optionally the `voice`, `language`, `speed` (1 is the model's pace), `seed` and `format`.
 - The `voice` is one of the model's own, or else a stored voice, when the model clones voices. Without one, it's the model's default.
 - Text is spoken a paragraph's sentences at a time: a line break within a paragraph is a space, and a paragraph which doesn't end with a stop, such as a heading, gets one, so there's a pause. Web and email addresses are said in the `language`, or the voice's, or the model's: `apache.org/licenses` is "apache dot org slash licenses" in English. In a language which isn't known, a web address is just its site.
-- The `format` is `wav`, the default, whose sizes are the most they can be, as the length isn't known, or `pcm`: signed 16-bit little-endian samples, with the `rate` and `channels` in the content type.
+- The `format` is one of:
+  - `wav`, the default, whose sizes are the most they can be, as the length isn't known.
+  - `pcm`: signed 16-bit little-endian samples, with the `rate` and `channels` in the content type.
+  - `mp3`, `opus` (in Ogg, `audio/ogg;codecs=opus`) or `flac`, encoded as it's spoken.
 - Closing the request cancels the task.
 - An error before the audio starts is an error response. An error after it aborts the response, so the client sees it is short. Returns 400 if the body is invalid, or the model can't speak, or 404 if no engine has the model, or there's no stored voice.
 
