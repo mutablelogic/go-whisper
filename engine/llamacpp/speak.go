@@ -84,8 +84,16 @@ func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper
 	if req.Speed > 0 {
 		params.Speed = req.Speed
 	}
+	// The audio generator and the backbone's sampler get the seed, where
+	// math.MaxUint32 (and, for the sampler, zero) is random, so a seed of
+	// either is another
+	seed := uint32(math.MaxUint32)
 	if req.Seed != nil {
-		params.Seed = *req.Seed
+		switch seed = *req.Seed; seed {
+		case 0, math.MaxUint32:
+			seed = math.MaxUint32 - 1
+		}
+		params.Seed = seed
 	}
 	var voice *sys.Voice
 	switch {
@@ -129,14 +137,9 @@ func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper
 	}
 	defer func() { err = errors.Join(err, lctx.Close()) }()
 
-	// The backbone's sampler gets the seed too, where zero and
-	// math.MaxUint32 are random, so a seed of either is another
 	samplerParams := sys.SpeechSamplerParams()
 	if req.Seed != nil {
-		switch samplerParams.Seed = *req.Seed; samplerParams.Seed {
-		case 0, math.MaxUint32:
-			samplerParams.Seed = math.MaxUint32 - 1
-		}
+		samplerParams.Seed = seed
 	}
 	sampler, err := sys.NewSampler(m.model, samplerParams)
 	if err != nil {
@@ -146,8 +149,14 @@ func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper
 
 	// Speak the text in chunks, so the first audio comes after the first
 	// sentence, rather than the whole text, as most models make an
-	// utterance's audio at once
+	// utterance's audio at once. The duration is of what was spoken, when
+	// it fails too.
 	result.Channels = max(info.Channels, 1)
+	defer func() {
+		if result.SampleRate > 0 {
+			result.Duration = float64(result.Samples) / float64(result.SampleRate)
+		}
+	}()
 	for _, chunk := range chunks(sentences(req.Text)) {
 		if _, err := m.speech.Speak(ctx, lctx, sampler, chunk, params, func(samples []float32, sampleRate int) error {
 			result.SampleRate = sampleRate
@@ -159,9 +168,6 @@ func (m *Model) Speak(ctx context.Context, req schema.SpeakRequest, fn gowhisper
 		}); err != nil {
 			return result, err
 		}
-	}
-	if result.SampleRate > 0 {
-		result.Duration = float64(result.Samples) / float64(result.SampleRate)
 	}
 	return result, nil
 }
