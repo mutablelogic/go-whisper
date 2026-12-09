@@ -20,11 +20,13 @@ go run ./examples/client/speak -url http://localhost:8081/api -o hello.mp3 "Hell
 
 These run the engines in the program, with the inference and task managers. Models, stored voices and task records go in `build/examples`, or `-data`.
 
-They use cgo. Build the libraries with `make` first (see the [Build Guide](../doc/build.md)), then point Go at them:
+They use cgo, and link ggml, whisper.cpp, llama.cpp and FFmpeg. Build them into `build/install` first (see the [Build Guide](../doc/build.md)), then point Go, and on Linux the loader, at them:
 
 ```bash
-export PKG_CONFIG_PATH=$PWD/build/install/lib/pkgconfig CGO_LDFLAGS_ALLOW='-(W|D|l:).*'
-export CGO_LDFLAGS="-Wl,-rpath,$PWD/build/install/lib"   # Linux only
+make libs libffmpeg
+export PKG_CONFIG_PATH=$PWD/build/install/lib/pkgconfig
+export CGO_LDFLAGS_ALLOW='-(W|D|l:).*'
+export LD_LIBRARY_PATH=$PWD/build/install/lib   # Linux: macOS's libraries have their paths built in
 ```
 
 | Example | What it does |
