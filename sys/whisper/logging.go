@@ -3,6 +3,9 @@ package whisper
 import (
 	"sync"
 	"unsafe"
+
+	// Packages
+	ggml "github.com/mutablelogic/go-whisper/sys/ggml"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -70,6 +73,16 @@ func (v LogLevel) String() string {
 	default:
 		return "LOG"
 	}
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// LIFECYCLE
+
+// ggml.SetLog sets whisper's logger, with the others
+func init() {
+	ggml.RegisterLog("whisper", func(cb, userData unsafe.Pointer) {
+		C.whisper_log_set(C.ggml_log_callback(cb), userData)
+	})
 }
 
 ///////////////////////////////////////////////////////////////////////////////
