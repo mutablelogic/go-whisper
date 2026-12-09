@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -134,10 +135,11 @@ func Test_Speak_003(t *testing.T) {
 	model := load(t, tinyVoca)
 	errStop := errors.New("stop")
 	req := schema.SpeakRequest{Model: tinyVoca.id, Text: "Hello, world"}
-	_, err := model.Speak(context.Background(), req, func([]float32, int, int) error {
+	spoken, err := model.Speak(context.Background(), req, func([]float32, int, int) error {
 		return errStop
 	})
 	assert.ErrorIs(err, errStop)
+	assert.Positive(spoken.Duration, "the duration of what was spoken")
 
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -158,6 +160,7 @@ func Test_Speak_003(t *testing.T) {
 	case err := <-result:
 		assert.ErrorIs(err, context.Canceled)
 	case <-time.After(5 * time.Second):
+		release()
 		t.Fatal("the wait wasn't cancelled")
 	}
 	release()
@@ -184,7 +187,7 @@ func Test_Speak_004(t *testing.T) {
 		require.NoError(t, err)
 		return samples
 	}
-	for _, seed := range []uint32{0, 42} {
+	for _, seed := range []uint32{0, 42, math.MaxUint32} {
 		first := speak(seed)
 		time.Sleep(1100 * time.Millisecond)
 		assert.Equal(first, speak(seed), "seed %d", seed)
