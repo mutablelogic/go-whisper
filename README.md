@@ -54,6 +54,7 @@ Models are pulled from Hugging Face, which run on three inference "engines":
 - *Translation* is the process of converting spoken language into written text in English, regardless of the original language.
 - *Diarization* is the process of identifying and separating different speakers in an audio recording.
 - *Realtime* processing allows for transcription or translation of audio streams to be returned as it is being processed, rather than waiting for the entire audio file to be processed before returning results.
+- *Voice Cloning* is the process of capturing a speaker's voice from an audio clip and using it to generate speech in that voice.
 
 | Model(s) | Transcription | Translation to English | Diarization | Realtime |
 |----------|---------------|-------------|-------------|-----------|
