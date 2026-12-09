@@ -53,8 +53,8 @@ var (
 	logCallbackFunc LogCallback
 )
 
-// SetLogCallback sets a custom log callback function.
-// Pass nil to disable custom logging and restore default behavior.
+// SetLogCallback sets a custom log callback function, for llama and mtmd.
+// Pass nil to log to stderr again.
 // The callback receives the log level and message text.
 func SetLogCallback(fn LogCallback) {
 	logCallbackMu.Lock()

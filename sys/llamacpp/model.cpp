@@ -145,20 +145,10 @@ extern "C" int32_t llama_go_model_n_vocab(void* handle) {
 ///////////////////////////////////////////////////////////////////////////////
 // MODEL METADATA
 
-extern "C" const char* llama_go_model_meta_val_str(void* handle, const char* key) {
-    if (!handle || !key) return nullptr;
-    
+extern "C" int32_t llama_go_model_meta_val_str(void* handle, const char* key, char* buf, size_t size) {
+    if (!handle || !key || !buf || size == 0) return -1;
     CachedModel* cached = static_cast<CachedModel*>(handle);
-    
-    // Buffer for metadata value
-    static thread_local char buffer[4096];
-    
-    int32_t len = llama_model_meta_val_str(cached->model, key, buffer, sizeof(buffer));
-    if (len < 0) {
-        return nullptr;
-    }
-    
-    return buffer;
+    return llama_model_meta_val_str(cached->model, key, buf, size);
 }
 
 extern "C" const char* llama_go_model_chat_template(void* handle, const char* template_name) {
@@ -179,9 +169,4 @@ extern "C" llama_model* llama_go_model_get_llama_model(void* handle) {
 extern "C" int32_t llama_go_model_cache_count(void) {
     std::lock_guard<std::mutex> lock(g_cache_mutex);
     return static_cast<int32_t>(g_model_cache.size());
-}
-
-extern "C" void llama_go_model_cache_clear(void) {
-    std::lock_guard<std::mutex> lock(g_cache_mutex);
-    g_model_cache.clear();
 }

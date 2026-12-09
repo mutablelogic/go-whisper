@@ -1,5 +1,6 @@
 #include "init.h"
 #include "model.h"
+#include "logging.h"
 #include "llama.h"
 #include "ggml-backend.h"
 
@@ -22,6 +23,7 @@ extern "C" void llama_go_load_backends(void) {
 }
 
 extern "C" void llama_go_init(void) {
+    llama_go_log_init();
     llama_go_load_backends();
     std::lock_guard<std::mutex> lock(g_init_mutex);
     if (!g_initialized) {
@@ -31,10 +33,13 @@ extern "C" void llama_go_init(void) {
 }
 
 extern "C" void llama_go_cleanup(void) {
+    // Models still loaded keep the backend. Counted before locking, as
+    // loading a model takes the cache lock then this one
+    if (llama_go_model_cache_count() != 0) {
+        return;
+    }
     std::lock_guard<std::mutex> lock(g_init_mutex);
     if (g_initialized) {
-        // Clear model cache first
-        llama_go_model_cache_clear();
         llama_backend_free();
         g_initialized = false;
     }
