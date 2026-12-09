@@ -197,6 +197,28 @@ flowchart LR
 
 See the [Build Guide](doc/build.md): `make` builds the libraries and `build/gowhisper`, and `make docker` the image.
 
+### OpenTelemetry
+
+The server and the command line client send traces, logs and metrics to an OpenTelemetry collector, when they're given its endpoint:
+
+| Flag | Environment | Description |
+|------|-------------|-------------|
+| `--otel.traces-endpoint` | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Where traces go |
+| `--otel.log-endpoint` | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Where logs go |
+| `--otel.metrics-endpoint` | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Where metrics go |
+| | `OTEL_EXPORTER_OTLP_ENDPOINT` | All three, unless they're set |
+| `--otel.header` | `OTEL_EXPORTER_OTLP_HEADERS` | Headers for the collector, such as an API key |
+| `--otel.name` | `OTEL_SERVICE_NAME` | The service's name, `gowhisper` by default |
+
+- An endpoint is an HTTP or HTTPS URL, which can have a base path, or `grpc://` or `grpcs://` with a host and port. A bare `host:port` is HTTPS.
+- Each request has a span, with spans within it for the inference manager, the task, the model's engine (such as `whisper.Transcribe` or `llamacpp.Speak`), and each window of audio.
+- The client sends its trace with each request, so a command's span is the parent of the server's.
+- In Go, the `WithTracer` options of `inference`, `task`, `model`, `voice` and the engines add their spans to your tracer.
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 gowhisper run
+```
+
 ## Contributing & License
 
 This project is currently in development and subject to change. Please file feature requests and bugs
