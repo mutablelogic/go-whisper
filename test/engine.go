@@ -203,9 +203,14 @@ func (s *speaker) Close() error {
 	return s.engine.close()
 }
 
-// Voices returns the speaker's own voices, and that it clones voices
-func (s *speaker) Voices() ([]string, bool) {
-	return strings.Split(SpeakerVoices, ","), true
+// Voices returns the speaker's own voices
+func (s *speaker) Voices() []string {
+	return strings.Split(SpeakerVoices, ",")
+}
+
+// Clones reports that the speaker clones voices
+func (s *speaker) Clones() bool {
+	return true
 }
 
 // Speak calls fn with SpeakerSamples samples of SpeakerSample for each word

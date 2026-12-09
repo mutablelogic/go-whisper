@@ -218,7 +218,7 @@ func (m *Manager) status(e entry) *schema.ModelWithStatus {
 		if l.err == nil {
 			result.Loaded, result.LoadedAt, result.ExpiresAt = true, l.loadedAt, l.expiresAt
 			if speaker, ok := l.instance.(gowhisper.Speaker); ok {
-				result.Voices, result.Clones = speaker.Voices()
+				result.Voices, result.Clones = speaker.Voices(), speaker.Clones()
 			}
 		}
 	default:
