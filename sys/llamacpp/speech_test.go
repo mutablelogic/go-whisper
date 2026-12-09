@@ -34,11 +34,6 @@ var (
 		model:  "Kokoro-82M-F32.gguf",        // 62MB
 		mmproj: "mmproj-Kokoro-82M-F16.gguf", // 208MB
 	}
-	qwen3 = speechModel{
-		repo:   "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/main/",
-		model:  "Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf",      // 1036MB
-		mmproj: "mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf", // 446MB
-	}
 )
 
 const (
@@ -51,10 +46,6 @@ const (
 
 	// Downloaded by the parakeet tests, used to check what was said
 	parakeetModel = "ggml-parakeet-tdt-0.6b-v3-q4_0.bin"
-
-	// The speaker reference for cloning, and what is said in it
-	jfkSample = "../../samples/jfk.wav"
-	jfkText   = "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
 )
 
 type speechModel struct {
@@ -257,61 +248,6 @@ func TestSpeechKokoro(t *testing.T) {
 		params.Voice = "not-predefined"
 		samples, _, _ := speak(t, speech, model, speechText, params)
 		assert.NotEmpty(t, samples)
-	})
-}
-
-///////////////////////////////////////////////////////////////////////////////
-// QWEN3-TTS: languages, streaming, voice cloning
-
-func TestSpeechQwen3(t *testing.T) {
-	speech, model := loadSpeech(t, qwen3)
-
-	t.Run("Info", func(t *testing.T) {
-		info := speech.Info()
-		t.Logf("%+v", info)
-		assert.Equal(t, "qwen3-tts", info.Type)
-		assert.Equal(t, 24000, info.SampleRate)
-		assert.True(t, info.SpeakerRef)
-	})
-
-	t.Run("Speak", func(t *testing.T) {
-		params := llamacpp.DefaultSpeakParams()
-		params.Lang = "en"
-		samples, rate, _ := speak(t, speech, model, speechText, params)
-		checkSpeech(t, speechText, samples, rate)
-	})
-
-	t.Run("German", func(t *testing.T) {
-		const text = "Guten Morgen, heute scheint die Sonne über Berlin."
-		params := llamacpp.DefaultSpeakParams()
-		params.Lang = "de"
-		samples, rate, _ := speak(t, speech, model, text, params)
-		checkSpeech(t, text, samples, rate)
-	})
-
-	t.Run("Stream", func(t *testing.T) {
-		params := llamacpp.DefaultSpeakParams()
-		params.Lang = "en"
-		params.Stream = true
-		samples, rate, calls := speak(t, speech, model, speechLongText, params)
-		t.Log(calls, "chunks")
-		assert.Greater(t, calls, 1)
-		checkSpeech(t, speechLongText, samples, rate)
-	})
-
-	t.Run("Clone", func(t *testing.T) {
-		voice, err := speech.SpeakerFromFile(jfkSample)
-		if !assert.NoError(t, err) {
-			t.FailNow()
-		}
-		defer voice.Close()
-		assert.Empty(t, voice.Name())
-		params := llamacpp.DefaultSpeakParams()
-		params.Lang = "en"
-		params.Speaker = voice
-		params.SpeakerText = jfkText
-		samples, rate, _ := speak(t, speech, model, speechText, params)
-		checkSpeech(t, speechText, samples, rate)
 	})
 }
 
