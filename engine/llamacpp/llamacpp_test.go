@@ -252,8 +252,8 @@ func Test_Speak_004(t *testing.T) {
 }
 
 func Test_Sentences_001(t *testing.T) {
-	// Text is split into sentences, at their ends and lines' ends, with
-	// short ones joined to the next
+	// Text is split into sentences, at their ends and paragraphs' ends,
+	// with short ones joined to the next, and lines joined in a paragraph
 	assert := assert.New(t)
 	for text, want := range map[string][]string{
 		"":              {},
@@ -263,8 +263,11 @@ func Test_Sentences_001(t *testing.T) {
 		"The quick brown fox jumps. Over the lazy dog, it said.":    {"The quick brown fox jumps.", "Over the lazy dog, it said."},
 		"Is this the first sentence? \"Yes, it is!\" Then a third.": {"Is this the first sentence?", "\"Yes, it is!\" Then a third."},
 		"Dr. Smith went to Washington today. He stayed.":            {"Dr. Smith went to Washington today.", "He stayed."},
-		"A list of things\nAnother line of text here":               {"A list of things\nAnother line of text here"},
-		"The first line of the text\nThe second line of the text":   {"The first line of the text", "The second line of the text"},
+		"A list of things\nAnother line of text here":               {"A list of things Another line of text here"},
+		"The first paragraph of text\n\nThe second paragraph":       {"The first paragraph of text", "The second paragraph"},
+		"A heading\n  \t\nThe body of the text, which follows it.":  {"A heading", "The body of the text, which follows it."},
+		"Text which is wrapped\n      mid-sentence, and indented.":  {"Text which is wrapped mid-sentence, and indented."},
+		"To be, or not to be,\nthat is the question:\r\nWhether.":   {"To be, or not to be, that is the question: Whether."},
 		"Version 1.5 is out now, with fixes. Update it.":            {"Version 1.5 is out now, with fixes.", "Update it."},
 		"これは日本語の文章です。これは二つ目の文章です。":                                  {"これは日本語の文章です。これは二つ目の文章です。"},
 	} {
@@ -284,6 +287,18 @@ func Test_Sentences_002(t *testing.T) {
 	start := time.Now()
 	assert.Equal([]string{"Hello. World."}, llamacpp.Sentences(strings.Repeat("\n", 1<<20)+"Hello. World."))
 	assert.Less(time.Since(start), time.Second)
+}
+
+func Test_Sentences_003(t *testing.T) {
+	// A paragraph without stops is split at a line's end, once it's a
+	// chunk long
+	assert := assert.New(t)
+	line := strings.Repeat("la ", 33) + "la" // 101 characters
+	got := llamacpp.Sentences(strings.Repeat(line+"\n", 7))
+	if assert.Len(got, 3) {
+		assert.Len(got[0], 3*len(line)+2, "three lines, joined")
+		assert.Len(got[2], len(line), "the last line")
+	}
 }
 
 func Test_Chunks_001(t *testing.T) {

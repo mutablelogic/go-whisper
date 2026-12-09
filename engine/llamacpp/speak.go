@@ -213,39 +213,63 @@ func chunks(sentences []string) []string {
 }
 
 // sentences returns the text's sentences, each ending at a full stop,
-// question or exclamation mark, or a line's end, with any closing quotes or
-// brackets. A sentence shorter than minSentence joins the next, so that an
-// abbreviation, such as "Dr.", isn't spoken on its own.
+// question or exclamation mark, with any closing quotes or brackets, or at
+// a paragraph's end, a blank line. A line break within a paragraph is a
+// space, as text is often wrapped mid-sentence, unless the sentence is
+// already maxChunk long, as in a paragraph without stops, such as a song's,
+// and runs of spaces are one. A sentence shorter than minSentence joins the next, unless it ends a
+// paragraph, so that an abbreviation, such as "Dr.", isn't spoken on its
+// own.
 func sentences(text string) []string {
 	var result []string
 	var sentence strings.Builder
+	var length int // Of the sentence, in runes
+	write := func(r rune) {
+		sentence.WriteRune(r)
+		length++
+	}
 	add := func(final bool) {
-		s := strings.TrimSpace(sentence.String())
+		s := strings.Join(strings.Fields(sentence.String()), " ")
 		switch {
 		case s == "":
-			// Blank lines aren't kept, so they aren't trimmed again
+			// Blank lines aren't kept, so they aren't read again
 			sentence.Reset()
+			length = 0
 		case final || utf8.RuneCountInString(s) >= minSentence:
 			result = append(result, s)
 			sentence.Reset()
+			length = 0
 		}
 	}
 	runes := []rune(text)
 	for i := 0; i < len(runes); i++ {
 		r := runes[i]
-		sentence.WriteRune(r)
 		switch {
 		case r == '\n':
-			add(false)
+			// A line which is blank ends the paragraph
+			write(' ')
+			j := i + 1
+			for j < len(runes) && runes[j] != '\n' && unicode.IsSpace(runes[j]) {
+				j++
+			}
+			if j < len(runes) && runes[j] == '\n' {
+				add(true)
+				i = j - 1
+			} else if length >= maxChunk {
+				add(false)
+			}
 		case strings.ContainsRune(".!?…。！？", r):
 			// Closing quotes and brackets end the sentence too
+			write(r)
 			for i+1 < len(runes) && strings.ContainsRune(`"')]}”’»`, runes[i+1]) {
 				i++
-				sentence.WriteRune(runes[i])
+				write(runes[i])
 			}
 			if i+1 == len(runes) || unicode.IsSpace(runes[i+1]) || r > unicode.MaxASCII {
 				add(false)
 			}
+		default:
+			write(r)
 		}
 	}
 	add(true)
