@@ -35,7 +35,7 @@ gowhisper transcribe ggml-medium-q5_0 your-audio.wav --format srt
 # Speak in one of Kokoro's voices, which pulls the model first
 gowhisper speak af_heart "Hello, world." -o hello.mp3
 
-# Display the OpenAPI spec served by the server
+# Display the OpenAPI spec served by the server (works with server mode only)
 gowhisper openapi
 
 ```
