@@ -34,15 +34,15 @@ const (
 
 func Test_Flags_001(t *testing.T) {
 	// Whisper, Parakeet and llama.cpp are on, without voice activity
-	// detection, and with the default window, unless they're set
+	// detection, and with the default segments and gap, unless they're set
 	assert := assert.New(t)
 	flags, err := parse(t)
 	if assert.NoError(err) {
-		assert.Equal(cmd.Flags{Whisper: true, Parakeet: true, LlamaCpp: true, VAD: "none", Window: 5 * time.Minute}, flags)
+		assert.Equal(cmd.Flags{Whisper: true, Parakeet: true, LlamaCpp: true, VAD: "none", SegmentMax: 5 * time.Minute, SegmentLive: time.Second, Gap: time.Second}, flags)
 	}
-	flags, err = parse(t, "--no-whisper", "--no-parakeet", "--no-llamacpp", "--vad", "aggressive", "--window", "10s")
+	flags, err = parse(t, "--no-whisper", "--no-parakeet", "--no-llamacpp", "--vad", "aggressive", "--segment-max", "10s", "--segment-live", "0", "--gap", "2s")
 	if assert.NoError(err) {
-		assert.Equal(cmd.Flags{Whisper: false, Parakeet: false, LlamaCpp: false, VAD: "aggressive", Window: 10 * time.Second}, flags)
+		assert.Equal(cmd.Flags{Whisper: false, Parakeet: false, LlamaCpp: false, VAD: "aggressive", SegmentMax: 10 * time.Second, Gap: 2 * time.Second}, flags)
 	}
 	_, err = parse(t, "--vad", "loud")
 	assert.Error(err)
@@ -92,8 +92,8 @@ func Test_WithInferenceManager_005(t *testing.T) {
 	assert.NoError(flags.WithInferenceManager(ctx, nil, test.NewTaskManager(t), func(server.Cmd, *inference.Manager) error {
 		return nil
 	}))
-	assert.Contains(buf.String(), "level=INFO msg=engine name=whisper vad=none window=5m0s")
-	assert.Contains(buf.String(), "level=INFO msg=engine name=parakeet vad=none window=5m0s")
+	assert.Contains(buf.String(), "level=INFO msg=engine name=whisper vad=none segment-max=5m0s segment-live=1s gap=1s")
+	assert.Contains(buf.String(), "level=INFO msg=engine name=parakeet vad=none segment-max=5m0s segment-live=1s gap=1s")
 	assert.Contains(buf.String(), "level=INFO msg=engine name=llamacpp")
 }
 
@@ -101,9 +101,11 @@ func Test_WithInferenceManager_002(t *testing.T) {
 	// Flags which aren't valid make no manager
 	assert := assert.New(t)
 	for _, flags := range []cmd.Flags{
-		{Whisper: false, Parakeet: false, VAD: "none", Window: 5 * time.Minute},
-		{Whisper: true, VAD: "loud", Window: 5 * time.Minute},
-		{Whisper: true, VAD: "none", Window: time.Hour},
+		{Whisper: false, Parakeet: false, VAD: "none", SegmentMax: 5 * time.Minute, SegmentLive: time.Second, Gap: time.Second},
+		{Whisper: true, VAD: "loud", SegmentMax: 5 * time.Minute, SegmentLive: time.Second, Gap: time.Second},
+		{Whisper: true, VAD: "none", SegmentMax: time.Hour, SegmentLive: time.Second, Gap: time.Second},
+		{Whisper: true, VAD: "none", SegmentMax: 5 * time.Minute, SegmentLive: 100 * time.Millisecond, Gap: time.Second},
+		{Whisper: true, VAD: "none", SegmentMax: 5 * time.Minute, SegmentLive: time.Second, Gap: 100 * time.Millisecond},
 	} {
 		err := flags.WithInferenceManager(inDir(context.Background(), t.TempDir()), nil, test.NewTaskManager(t), func(server.Cmd, *inference.Manager) error {
 			t.Error("the function isn't called")

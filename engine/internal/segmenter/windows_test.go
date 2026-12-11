@@ -1,6 +1,7 @@
 package segmenter_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"io"
@@ -19,18 +20,25 @@ const sampleRate = 16000
 func Test_Windows_001(t *testing.T) {
 	// When the gap is the pause, a window runs once the pause has lasted
 	// it, before the silence ends; with a longer gap, it waits for the
-	// silence to end, here at the end of the audio
+	// silence to end, here at the end of the audio, unless the audio is
+	// live, which is cut each step, so the silence is seen as a gap, even
+	// when the gap is several steps
 	for _, test := range []struct {
+		name string
 		gap  time.Duration
+		live bool
 		soon bool
 	}{
-		{500 * time.Millisecond, true},
-		{time.Second, false},
+		{"pause", 500 * time.Millisecond, false, true},
+		{"gap", time.Second, false, false},
+		{"live", time.Second, true, true},
+		{"live gap", 2 * time.Second, true, true},
 	} {
-		t.Run(test.gap.String(), func(t *testing.T) {
+		t.Run(test.name, func(t *testing.T) {
 			assert := assert.New(t)
-			opts, err := segmenter.Apply(segmenter.WithSilence(500*time.Millisecond, test.gap, 0))
+			opts, err := segmenter.Apply(segmenter.WithSilence(500*time.Millisecond, test.gap, 0), segmenter.WithLive(time.Second))
 			require.NoError(t, err)
+			opts = opts.For(test.live)
 
 			// A second of tone, between silences, and the audio stays open.
 			// The silence before it is longer than the 64 KB which go-media
@@ -48,7 +56,7 @@ func Test_Windows_001(t *testing.T) {
 				done <- opts.Windows(context.Background(), r, sampleRate, func(start time.Duration, samples []float32) error {
 					windows <- time.Duration(len(samples)) * time.Second / sampleRate
 					return nil
-				})
+				}, func(time.Duration, []float32) error { return nil })
 			}()
 
 			select {
@@ -96,4 +104,50 @@ func tone(d time.Duration, hz float64) []byte {
 		data = binary.LittleEndian.AppendUint16(data, uint16(int16(v*math.MaxInt16)))
 	}
 	return data
+}
+
+func Test_Windows_002(t *testing.T) {
+	// With a live step, partial is called with the window so far, each step
+	// while it's spoken, at most half the time, and the window runs at the
+	// pause; without one, it isn't called
+	for _, test := range []struct {
+		name  string
+		step  time.Duration
+		sleep time.Duration // How long a partial run takes
+		min   int           // The fewest partial runs
+		max   int           // The most partial runs
+	}{
+		{"no step", 0, 0, 0, 0},
+		{"step", 500 * time.Millisecond, 0, 3, 8},
+		{"slow", 500 * time.Millisecond, 600 * time.Millisecond, 1, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			assert := assert.New(t)
+			opts, err := segmenter.Apply(segmenter.WithSilence(500*time.Millisecond, 500*time.Millisecond, 0), segmenter.WithLive(test.step))
+			require.NoError(t, err)
+			opts = opts.For(true)
+
+			// Four seconds of tone, then silence
+			data := append(wavHeader(), tone(4*time.Second, 440)...)
+			data = append(data, tone(2*time.Second, 0)...)
+			var windows, partials []time.Duration
+			err = opts.Windows(context.Background(), bytes.NewReader(data), sampleRate, func(start time.Duration, samples []float32) error {
+				windows = append(windows, time.Duration(len(samples))*time.Second/sampleRate)
+				return nil
+			}, func(start time.Duration, samples []float32) error {
+				partials = append(partials, time.Duration(len(samples))*time.Second/sampleRate)
+				time.Sleep(test.sleep)
+				return nil
+			})
+			require.NoError(t, err)
+			if assert.Len(windows, 1) {
+				assert.InDelta(4*time.Second, windows[0], float64(600*time.Millisecond))
+			}
+			assert.GreaterOrEqual(len(partials), test.min)
+			assert.LessOrEqual(len(partials), test.max)
+			for i := 1; i < len(partials); i++ {
+				assert.Greater(partials[i], partials[i-1], "the window so far grows")
+			}
+		})
+	}
 }

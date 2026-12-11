@@ -21,6 +21,7 @@
   button { min-width: 8rem; margin: 1rem .5rem 1rem 0; cursor: pointer; }
   #text { min-height: 10rem; border: 1px solid #ccc; border-radius: 6px; padding: 1rem; white-space: pre-wrap; }
   #text .segment:hover { background: #eef; }
+  #text .partial { color: #767676; }
   #status { color: #666; font-size: .9rem; }
   #level { width: 8rem; height: .6rem; vertical-align: middle; }
   .error { color: #b00; }
@@ -30,10 +31,9 @@
 <h1>Dictation</h1>
 <fieldset>
   <label for="server">Server</label>
-  <input id="server" value="http://localhost:8084/api">
+  <input id="server">
   <label for="model">Model</label>
-  <input id="model" list="models">
-  <datalist id="models"></datalist>
+  <select id="model"></select>
   <label for="task">Task</label>
   <select id="task"><option>transcribe</option><option>translate</option></select>
   <label for="language">Language</label>
@@ -95,8 +95,9 @@ async function models() {
     const response = await fetch($('server').value.replace(/\/$/, '') + '/model');
     const list = await response.json();
     const pulled = (list.body || []).filter(m => m.pulled_at && (m.capabilities || []).includes($('task').value));
-    $('models').replaceChildren(...pulled.map(m => new Option(m.id + ' (' + m.owned_by + ')', m.id)));
-    if (pulled.length && !pulled.some(m => m.id === $('model').value)) $('model').value = pulled[0].id;
+    const chosen = $('model').value;
+    $('model').replaceChildren(...pulled.map(m => new Option(m.id + ' (' + m.owned_by + ')', m.id)));
+    if (pulled.some(m => m.id === chosen)) $('model').value = chosen;
     if (!pulled.length) status('No model which can ' + $('task').value + ' is pulled.', true);
   } catch (err) {
     status('Can\'t list the models: ' + err.message, true);
@@ -105,8 +106,10 @@ async function models() {
 
 async function start() {
   $('start').disabled = true;
-  const query = new URLSearchParams({ model: $('model').value.trim() });
-  if ($('language').value.trim()) query.set('language', $('language').value.trim());
+  const query = new URLSearchParams({ model: $('model').value });
+  for (const key of ['language']) {
+    if ($(key).value.trim()) query.set(key, $(key).value.trim());
+  }
   const url = $('server').value.replace(/\/$/, '').replace(/^http/, 'ws') + '/' + $('task').value + '?' + query;
 
   // The microphone, at the browser's own sample rate
@@ -139,7 +142,19 @@ async function start() {
       case 'task':
         status('Listening, as task ' + body.id + ': text appears when you pause.');
         break;
+      case 'partial': {
+        // The text so far, which the next partial, or segment, replaces
+        let span = $('text').querySelector('.partial');
+        if (!span) {
+          span = document.createElement('span');
+          span.className = 'partial';
+          $('text').append(span);
+        }
+        span.textContent = body.text;
+        break;
+      }
       case 'segment': {
+        $('text').querySelector('.partial')?.remove();
         const span = document.createElement('span');
         span.className = 'segment';
         span.textContent = body.text;
@@ -149,6 +164,7 @@ async function start() {
         break;
       }
       case 'done':
+        $('text').querySelector('.partial')?.remove();
         status('Done: ' + body.duration.toFixed(1) + 's' + (body.language ? ', ' + body.language : '') + '.');
         break;
       case 'error':
@@ -189,6 +205,8 @@ function finish() {
 $('start').onclick = start;
 $('stop').onclick = stop;
 $('server').onchange = $('task').onchange = models;
+// The API of the server which serves the page, at /api beside it
+$('server').value = new URL('../api', location.href).href;
 models();
 </script>
 </body>

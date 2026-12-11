@@ -26,6 +26,7 @@ const (
 	MaxWindow        = segmenter.MaxWindow        // The longest audio the model runs on at once, at most
 	DefaultPause     = segmenter.DefaultPause     // The shortest pause audio is cut at, by default
 	DefaultGap       = segmenter.DefaultGap       // The shortest silence which isn't transcribed, by default
+	DefaultLive      = segmenter.DefaultLive      // How often live audio's window being spoken is run for partial text, by default
 	DefaultThreshold = segmenter.DefaultThreshold // RMS energy below which audio is silence, without voice activity detection
 )
 
@@ -54,6 +55,13 @@ func WithWindow(d time.Duration) Opt {
 // voice activity detection.
 func WithSilence(pause, gap time.Duration, threshold float64) Opt {
 	return segmenter.WithSilence(pause, gap, threshold)
+}
+
+// WithLive sets the step of live audio: how often the window being spoken
+// is run for its partial text, or zero for never. It's at least 250ms, and
+// DefaultLive by default.
+func WithLive(d time.Duration) Opt {
+	return segmenter.WithLive(d)
 }
 
 // WithVAD sets voice activity detection, so silence is audio without speech,

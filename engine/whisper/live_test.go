@@ -63,6 +63,7 @@ func Test_Live_001(t *testing.T) {
 	var first time.Time
 	var segments []*schema.Segment
 	var names []string
+	var partials []string
 	var code websocket.StatusCode
 	for {
 		_, message, err := conn.Read(ctx)
@@ -78,6 +79,12 @@ func Test_Live_001(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(message, &event))
 		names = append(names, event.Event)
+		if event.Event == schema.EventPartial {
+			var segment schema.Segment
+			require.NoError(t, json.Unmarshal(event.Data, &segment))
+			assert.True(segment.Partial)
+			partials = append(partials, segment.Text)
+		}
 		if event.Event == schema.EventSegment {
 			if first.IsZero() {
 				first = time.Now()
@@ -90,6 +97,8 @@ func Test_Live_001(t *testing.T) {
 	wg.Wait()
 
 	t.Log("first segment after", first.Sub(start), "last of the audio sent after", last.Sub(start))
+	t.Log(len(partials), "partials:", partials)
+	assert.NotEmpty(partials, "partial text while a window is spoken")
 	assert.Equal(websocket.StatusNormalClosure, code)
 	if assert.NotEmpty(names) {
 		assert.Equal(schema.EventTask, names[0])

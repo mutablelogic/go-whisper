@@ -6,3 +6,8 @@ import "time"
 func Durations(o *Opts) (window, pause, gap time.Duration) {
 	return o.window, o.pause, o.gap
 }
+
+// Step returns the options' step
+func Step(o *Opts) time.Duration {
+	return o.step
+}

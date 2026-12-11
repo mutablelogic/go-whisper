@@ -323,3 +323,16 @@ func Test_Transcribe_011(t *testing.T) {
 		assert.Empty(decode[schema.Transcription](t, body).Language)
 	}
 }
+
+func Test_Transcribe_012(t *testing.T) {
+	// An upload isn't live, so its stream has no partial text
+	assert := assert.New(t)
+	server := newServer(t)
+	status, body := do(t, http.MethodPost, server.URL+"/api/transcribe?model=one", "audio/wav", strings.NewReader("hello\nworld\n"), "Accept", "text/event-stream")
+	if assert.Equal(http.StatusOK, status, string(body)) {
+		assert.Equal([]string{schema.EventTask, schema.EventSegment, schema.EventSegment, schema.EventDone}, names(events(t, body)))
+	}
+	if requests := server.engine.Requests(); assert.Len(requests, 1) {
+		assert.False(requests[0].(schema.TranscribeRequest).Live)
+	}
+}

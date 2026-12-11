@@ -230,7 +230,7 @@ func (t *transcriber) Transcribe(ctx context.Context, r io.Reader, req schema.Tr
 	if t.silent {
 		language = ""
 	}
-	return lines(ctx, r, language, strings.TrimSpace, fn)
+	return lines(ctx, r, language, strings.TrimSpace, partial(req.TranslateRequest), fn)
 }
 
 func (s *speaker) Close() error {
@@ -281,7 +281,12 @@ func (s *speaker) Speak(ctx context.Context, w io.Writer, req schema.SpeakReques
 // Translate returns a segment for each line read, in upper case
 func (t *translator) Translate(ctx context.Context, r io.Reader, req schema.TranslateRequest, fn gowhisper.SegmentFn) error {
 	t.engine.request(req)
-	return lines(ctx, r, "en", strings.ToUpper, fn)
+	return lines(ctx, r, "en", strings.ToUpper, partial(req), fn)
+}
+
+// partial returns whether a request has partial text, as its audio is live
+func partial(req schema.TranslateRequest) bool {
+	return req.Live
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -301,8 +306,9 @@ func (e *Engine) request(req any) {
 }
 
 // lines calls fn with a segment for each line read, one second long, whose
-// text is with a leading space, like whisper.cpp's, in a language
-func lines(ctx context.Context, r io.Reader, language string, text func(string) string, fn gowhisper.SegmentFn) error {
+// text is with a leading space, like whisper.cpp's, in a language, after a
+// partial segment of the line's text, when partial is true
+func lines(ctx context.Context, r io.Reader, language string, text func(string) string, partial bool, fn gowhisper.SegmentFn) error {
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return err
@@ -315,13 +321,21 @@ func lines(ctx context.Context, r io.Reader, language string, text func(string) 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := fn(&schema.Segment{
+		segment := schema.Segment{
 			Id:       int32(n),
 			Start:    schema.Timestamp(time.Duration(n) * time.Second),
 			End:      schema.Timestamp(time.Duration(n+1) * time.Second),
 			Text:     " " + text(strings.TrimSpace(line)),
 			Language: language,
-		}); err != nil {
+		}
+		if partial {
+			p := segment
+			p.Partial = true
+			if err := fn(&p); err != nil {
+				return err
+			}
+		}
+		if err := fn(&segment); err != nil {
 			return err
 		}
 	}

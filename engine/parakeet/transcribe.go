@@ -55,10 +55,7 @@ func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.Transcri
 		return httpresponse.ErrBadRequest.With("model can't diarize")
 	}
 
-	opts, err := m.opts.For(req.Window, req.Gap)
-	if err != nil {
-		return err
-	}
+	opts := m.opts.For(req.Live)
 
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -98,7 +95,53 @@ func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.Transcri
 		}
 	})
 
-	// Run the model on each window of the audio, as it's read
+	// Partial text is run on a state of its own, whose segments aren't
+	// passed on as they're decoded
+	var partialState *sys.State
+	defer func() {
+		if partialState != nil {
+			sys.Parakeet_free_state(partialState)
+		}
+	}()
+	partialParams := sys.DefaultFullParams()
+	partialFn := func(at time.Duration, samples []float32) error {
+		if fn == nil {
+			return nil
+		}
+		if partialState == nil {
+			if partialState = sys.Parakeet_init_state(m.ctx); partialState == nil {
+				return httpresponse.ErrInternalError.With("parakeet can't create a state")
+			}
+			partialParams.SetStateAbortCallback(partialState, func() bool {
+				return stop != nil || ctx.Err() != nil
+			})
+		}
+		if err := sys.Parakeet_full_with_state(m.ctx, partialState, partialParams, samples); err != nil {
+			if stop != nil {
+				return stop
+			} else if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return httpresponse.ErrInternalError.With(err.Error())
+		}
+		var words strings.Builder
+		for i := range partialState.NumSegments() {
+			words.WriteString(text(partialState.SegmentText(i)))
+		}
+		if err := fn(&schema.Segment{
+			Id:      id,
+			Start:   schema.Timestamp(at),
+			End:     schema.Timestamp(at + time.Duration(len(samples))*time.Second/sys.SampleRate),
+			Text:    words.String(),
+			Partial: true,
+		}); err != nil {
+			return stopError{err}
+		}
+		return nil
+	}
+
+	// Run the model on each window of the audio, as it's read, and on the
+	// window so far for partial text
 	err = opts.Windows(ctx, r, sys.SampleRate, func(at time.Duration, samples []float32) (err error) {
 		duration := time.Duration(len(samples)) * time.Second / sys.SampleRate
 		_, endSpan := otel.StartSpan(m.opts.Tracer(), ctx, "parakeet.Window",
@@ -121,7 +164,7 @@ func (m *Model) Transcribe(ctx context.Context, r io.Reader, req schema.Transcri
 			return stop
 		}
 		return ctx.Err()
-	})
+	}, partialFn)
 
 	// Return fn's error as it is, even io.EOF
 	if fnErr, ok := errors.AsType[stopError](err); ok {

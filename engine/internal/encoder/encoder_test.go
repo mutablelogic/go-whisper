@@ -73,7 +73,7 @@ func Test_Encoder_001(t *testing.T) {
 			require.NoError(t, opts.Windows(context.Background(), bytes.NewReader(data), 16000, func(_ time.Duration, s []float32) error {
 				samples += len(s)
 				return nil
-			}))
+			}, nil))
 			assert.InDelta(2*16000, samples, 0.1*16000)
 		})
 	}

@@ -21,6 +21,7 @@ import (
 	whisper "github.com/mutablelogic/go-whisper/engine/whisper"
 	inference "github.com/mutablelogic/go-whisper/inference"
 	httphandler "github.com/mutablelogic/go-whisper/inference/httphandler"
+	dictate "github.com/mutablelogic/go-whisper/inference/httphandler/dictate"
 	ggml "github.com/mutablelogic/go-whisper/sys/ggml"
 	task "github.com/mutablelogic/go-whisper/task"
 	voice "github.com/mutablelogic/go-whisper/voice"
@@ -32,11 +33,13 @@ import (
 
 // Flags are which engines load models, and how they do it
 type Flags struct {
-	Whisper  bool          `name:"whisper" default:"true" negatable:"" help:"Load whisper.cpp's speech to text models"`
-	Parakeet bool          `name:"parakeet" default:"true" negatable:"" help:"Load Parakeet's speech to text models"`
-	LlamaCpp bool          `name:"llamacpp" default:"true" negatable:"" help:"Load llama.cpp's text to speech models"`
-	VAD      string        `name:"vad" enum:"none, quality, low-bitrate, aggressive, very-aggressive" default:"none" help:"How readily voice activity detection decides audio isn't speech: ${enum}"`
-	Window   time.Duration `name:"window" default:"5m" help:"The longest audio a model runs on at once, cut at a pause, between 1s and 30m"`
+	Whisper     bool          `name:"whisper" default:"true" negatable:"" help:"Load whisper.cpp's speech to text models"`
+	Parakeet    bool          `name:"parakeet" default:"true" negatable:"" help:"Load Parakeet's speech to text models"`
+	LlamaCpp    bool          `name:"llamacpp" default:"true" negatable:"" help:"Load llama.cpp's text to speech models"`
+	VAD         string        `name:"vad" enum:"none, quality, low-bitrate, aggressive, very-aggressive" default:"none" help:"How readily voice activity detection decides audio isn't speech: ${enum}"`
+	SegmentMax  time.Duration `name:"segment-max" default:"5m" help:"The longest audio a model runs on at once, cut at a pause, between 1s and 30m"`
+	SegmentLive time.Duration `name:"segment-live" default:"1s" help:"How often live audio being spoken is transcribed for its partial text, at least 250ms, or 0 for never"`
+	Gap         time.Duration `name:"gap" default:"1s" help:"The shortest silence which ends a segment, so its text is returned, at least 500ms"`
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -119,7 +122,11 @@ func (flags *Flags) WithInferenceManager(ctx server.Cmd, runner *cmd.RunServer, 
 	if runner != nil {
 		runner.Register(func(router *httprouter.Router) error {
 			ctx.Logger().DebugContext(ctx.Context(), "registering inference handlers")
-			return httphandler.RegisterHandlers(ctx.Context(), manager, router)
+			if err := httphandler.RegisterHandlers(ctx.Context(), manager, router); err != nil {
+				return err
+			}
+			// A page to try live transcription, until there's a frontend
+			return router.RegisterFS("/dictate", dictate.FS, true, nil)
 		})
 	}
 
@@ -185,14 +192,16 @@ func (flags *Flags) engines(ctx server.Cmd, dir string) ([]gowhisper.Engine, err
 	opts := []whisper.Opt{
 		whisper.WithTracer(ctx.Tracer()),
 		whisper.WithVAD(vad),
-		whisper.WithWindow(flags.Window),
+		whisper.WithWindow(flags.SegmentMax),
+		whisper.WithLive(flags.SegmentLive),
+		whisper.WithSilence(0, flags.Gap, 0),
 	}
 	if flags.Whisper {
 		e, err := whisper.New(dir, opts...)
 		if err != nil {
 			return nil, err
 		}
-		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", e.Name(), "vad", flags.VAD, "window", flags.Window.String())
+		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", e.Name(), "vad", flags.VAD, "segment-max", flags.SegmentMax.String(), "segment-live", flags.SegmentLive.String(), "gap", flags.Gap.String())
 		result = append(result, e)
 	}
 	if flags.Parakeet {
@@ -200,7 +209,7 @@ func (flags *Flags) engines(ctx server.Cmd, dir string) ([]gowhisper.Engine, err
 		if err != nil {
 			return nil, err
 		}
-		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", e.Name(), "vad", flags.VAD, "window", flags.Window.String())
+		ctx.Logger().InfoContext(ctx.Context(), "engine", "name", e.Name(), "vad", flags.VAD, "segment-max", flags.SegmentMax.String(), "segment-live", flags.SegmentLive.String(), "gap", flags.Gap.String())
 		result = append(result, e)
 	}
 	if flags.LlamaCpp {

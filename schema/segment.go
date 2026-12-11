@@ -23,6 +23,7 @@ type Segment struct {
 	Speaker     string    `json:"speaker,omitempty"`
 	SpeakerTurn bool      `json:"speaker_turn,omitempty"`
 	Language    string    `json:"language,omitempty"` // The language of its text, as it was given, or detected
+	Partial     bool      `json:"partial,omitempty"`  // The text of a window so far, which the window's segments replace
 }
 
 // Timestamp is a time from the start of the audio, which is in seconds in

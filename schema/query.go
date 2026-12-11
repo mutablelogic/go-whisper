@@ -48,12 +48,6 @@ func (r TranslateRequest) Query() url.Values {
 	if r.Language != nil {
 		values.Set("language", *r.Language)
 	}
-	if r.Window != nil {
-		values.Set("window", r.Window.String())
-	}
-	if r.Gap != nil {
-		values.Set("gap", r.Gap.String())
-	}
 	return values
 }
 

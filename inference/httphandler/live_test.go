@@ -35,12 +35,15 @@ func Test_Live_001(t *testing.T) {
 	sendAudio(t, conn, "hello\n", "world\n", "")
 	events, code := readLive(t, conn)
 	assert.Equal(websocket.StatusNormalClosure, code)
-	if assert.Equal([]string{schema.EventTask, schema.EventSegment, schema.EventSegment, schema.EventDone}, liveNames(events)) {
-		var segment schema.Segment
-		require.NoError(t, json.Unmarshal(events[1].Data, &segment))
+	if assert.Equal([]string{schema.EventTask, schema.EventPartial, schema.EventSegment, schema.EventPartial, schema.EventSegment, schema.EventDone}, liveNames(events)) {
+		var partial, segment schema.Segment
+		require.NoError(t, json.Unmarshal(events[1].Data, &partial))
+		assert.True(partial.Partial)
+		require.NoError(t, json.Unmarshal(events[2].Data, &segment))
 		assert.Equal(" hello", segment.Text)
+		assert.False(segment.Partial)
 		var result schema.Transcription
-		require.NoError(t, json.Unmarshal(events[3].Data, &result))
+		require.NoError(t, json.Unmarshal(events[5].Data, &result))
 		assert.Equal("transcribe", result.Task)
 		assert.Equal("fr", result.Language)
 		assert.Equal("hello world", result.Text)
@@ -56,9 +59,9 @@ func Test_Live_002(t *testing.T) {
 	sendAudio(t, conn, "hello\nwor", "ld\n", "")
 	events, code := readLive(t, conn)
 	assert.Equal(websocket.StatusNormalClosure, code)
-	if assert.Len(events, 4) {
+	if assert.Len(events, 6) {
 		var result schema.Transcription
-		require.NoError(t, json.Unmarshal(events[3].Data, &result))
+		require.NoError(t, json.Unmarshal(events[5].Data, &result))
 		assert.Equal("translate", result.Task)
 		assert.Equal("HELLO WORLD", result.Text)
 	}
@@ -188,26 +191,18 @@ func liveNames(events []liveEvent) []string {
 }
 
 func Test_Live_007(t *testing.T) {
-	// Live audio has a short window and gap, unless the query sets them
+	// Live audio is marked live, so it has partial text before each
+	// segment, which isn't in the result
 	assert := assert.New(t)
 	server := newServer(t)
-	for _, path := range []string{"/api/transcribe?model=one", "/api/transcribe?model=one&window=20s&gap=300ms"} {
-		conn := dialLive(t, server.URL+path)
-		sendAudio(t, conn, "hello\n", "")
-		_, code := readLive(t, conn)
-		assert.Equal(websocket.StatusNormalClosure, code, path)
+	conn := dialLive(t, server.URL+"/api/transcribe?model=one")
+	sendAudio(t, conn, "hello\nworld\n", "")
+	events, code := readLive(t, conn)
+	assert.Equal(websocket.StatusNormalClosure, code)
+	if requests := server.engine.Requests(); assert.Len(requests, 1) {
+		assert.True(requests[0].(schema.TranscribeRequest).Live)
 	}
-	requests := server.engine.Requests()
-	if assert.Len(requests, 2) {
-		got := map[time.Duration]time.Duration{}
-		for _, r := range requests {
-			req := r.(schema.TranscribeRequest)
-			if assert.NotNil(req.Window) && assert.NotNil(req.Gap) {
-				got[*req.Window] = *req.Gap
-			}
-		}
-		assert.Equal(map[time.Duration]time.Duration{10 * time.Second: 500 * time.Millisecond, 20 * time.Second: 300 * time.Millisecond}, got)
-	}
+	assert.Equal([]string{schema.EventTask, schema.EventPartial, schema.EventSegment, schema.EventPartial, schema.EventSegment, schema.EventDone}, liveNames(events))
 }
 
 func Test_Live_008(t *testing.T) {
