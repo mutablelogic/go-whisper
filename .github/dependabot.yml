@@ -1,0 +1,15 @@
+version: 2
+updates:
+  # Go modules, security updates only: the limit of zero turns off version
+  # updates. OpenTelemetry releases update many modules at once, so they are
+  # grouped into a single pull request.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    groups:
+      opentelemetry-security:
+        applies-to: security-updates
+        patterns:
+          - "go.opentelemetry.io/*"
